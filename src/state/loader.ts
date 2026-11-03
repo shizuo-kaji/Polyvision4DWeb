@@ -107,6 +107,8 @@ export function encodeShareState(): string {
     w: st.omega,
     sp: st.spinning ? 1 : 0,
     sel: st.selected,
+    rm: st.renderMode,
+    so: st.surfaceOpacity,
   };
   return '#v1=' + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
 }
@@ -128,6 +130,8 @@ export function decodeShareState(hash: string): boolean {
       omega: Array.isArray(data.w) && data.w.length === 6 ? data.w.map(Number) : st.omega,
       spinning: !!data.sp,
       selected: Number(data.sel) % 4 || 0,
+      renderMode: ['points', 'surface', 'surfaceEdges'].includes(data.rm) ? data.rm : 'points',
+      surfaceOpacity: Number.isFinite(data.so) ? Math.max(0.1, Math.min(1, data.so)) : 0.45,
     });
     if (Array.isArray(data.r) && data.r.length === 16) scene.setRotation(Float64Array.from(data.r.map(Number)));
     void loadObject(def.id, { ...defaultParams(def), ...(data.p ?? {}) }, { keepRotation: true });

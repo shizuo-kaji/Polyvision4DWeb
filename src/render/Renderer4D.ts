@@ -3,7 +3,8 @@ import { POINTS_FRAGMENT, POINTS_VERTEX } from './shaders';
 import { multiply, toColumnMajor, type Mat4 } from '../math/mat4';
 import { projectionInfo, projectionMatrices, type ProjectionSet } from '../math/rotation4d';
 import type { PointCloud4D } from '../geometry/cloud';
-import type { Layout } from '../state/store';
+import type { Layout, RenderMode } from '../state/store';
+import { SurfaceView, surfaceGeometry, type SurfaceGeometry } from './SurfaceView';
 
 export const VIEW_AXIS_COLORS = ['#ff5c6c', '#6cf28c', '#5c9eff', '#ffc74d'];
 export const AXIS_LETTERS = ['x', 'y', 'z', 'w'];
@@ -35,6 +36,8 @@ export interface FrameState {
   hiddenColor: boolean;
   glow: boolean;
   fog: number;
+  renderMode: RenderMode;
+  surfaceOpacity: number;
   zoom: number;
   showGizmo: boolean;
   showLabels: boolean;
@@ -95,6 +98,8 @@ export class Renderer4D {
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 100);
   private overlay: CanvasRenderingContext2D;
   private geometry: THREE.BufferGeometry | null = null;
+  private surfaceGeometry: SurfaceGeometry | null = null;
+  private surfaces: SurfaceView[] = [];
   private points: THREE.Points[] = [];
   private targets: THREE.Points[] = [];
   private axisLines: THREE.LineSegments[] = [];
@@ -123,6 +128,9 @@ export class Renderer4D {
       p.visible = false;
       this.points.push(p);
       this.scene.add(p);
+      const surface = new SurfaceView();
+      this.surfaces.push(surface);
+      this.scene.add(surface);
       const t = new THREE.Points(new THREE.BufferGeometry(), makeMaterial());
       t.frustumCulled = false;
       t.visible = false;
@@ -143,6 +151,10 @@ export class Renderer4D {
   }
 
   setCloud(cloud: PointCloud4D | null, pointSize: number) {
+    this.surfaceGeometry?.faces.dispose();
+    this.surfaceGeometry?.edges.dispose();
+    this.surfaceGeometry = cloud?.surface ? surfaceGeometry(cloud.surface) : null;
+    for (const surface of this.surfaces) surface.setGeometry(this.surfaceGeometry);
     this.geometry?.dispose();
     this.geometry = null;
     this.basePointSize = pointSize;
@@ -304,6 +316,13 @@ export class Renderer4D {
     setGlow(m, s.glow);
   }
 
+  private configureSurface(view: number, rotation: Mat4, settings: FrameState, center: THREE.Vector3) {
+    const surface = this.surfaces[view];
+    surface.position.copy(center);
+    const distance = this.camera.position.distanceTo(center);
+    surface.update(rotation, this.radius, settings, settings.renderMode, distance - 1, 2);
+  }
+
   render(s: FrameState) {
     this.last = s;
     this.layoutMode = s.layout;
@@ -319,6 +338,7 @@ export class Renderer4D {
     const hasGeom = !!this.geometry;
     for (let i = 0; i < 4; i++) {
       this.points[i].visible = false;
+      this.surfaces[i].visible = false;
       this.targets[i].visible = false;
       this.axisLines[i].visible = false;
     }
@@ -332,8 +352,9 @@ export class Renderer4D {
       for (const v of s.views) {
         const p = this.points[v];
         p.position.copy(this.centers[v]);
-        p.visible = hasGeom;
+        p.visible = hasGeom && (s.renderMode === 'points' || !this.surfaceGeometry);
         this.configureMaterial(p.material as THREE.RawShaderMaterial, multiply(Ps[v], s.rotation), s, rect, this.centers[v]);
+        this.configureSurface(v, multiply(Ps[v], s.rotation), s, this.centers[v]);
         const l = this.axisLines[v];
         l.position.copy(this.centers[v]);
         l.visible = s.showLabels;
@@ -346,13 +367,15 @@ export class Renderer4D {
         this.placeCamera(rect, s.zoom);
         const p = this.points[v];
         p.position.set(0, 0, 0);
-        p.visible = hasGeom;
+        p.visible = hasGeom && (s.renderMode === 'points' || !this.surfaceGeometry);
         this.configureMaterial(p.material as THREE.RawShaderMaterial, multiply(Ps[v], s.rotation), s, rect, this.centers[v]);
+        this.configureSurface(v, multiply(Ps[v], s.rotation), s, this.centers[v]);
         const l = this.axisLines[v];
         l.position.set(0, 0, 0);
         l.visible = s.showLabels;
         r.render(this.scene, this.camera);
         p.visible = false;
+        this.surfaces[v].visible = false;
         l.visible = false;
 
         if (s.target && hasGeom) {
@@ -594,6 +617,9 @@ export class Renderer4D {
   }
 
   dispose() {
+    this.surfaceGeometry?.faces.dispose();
+    this.surfaceGeometry?.edges.dispose();
+    this.surfaces.forEach((surface) => surface.dispose());
     this.geometry?.dispose();
     for (const p of [...this.points, ...this.targets]) (p.material as THREE.Material).dispose();
     for (const l of this.axisLines) {

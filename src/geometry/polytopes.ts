@@ -1,4 +1,4 @@
-import { CloudBuilder, hsv, type PointCloud4D, type RGB } from './cloud';
+import { CloudBuilder, hsv, type PointCloud4D, type RGB, type SurfaceMesh4D } from './cloud';
 import type { Rng } from '../math/random';
 
 /** Shared palette for the four coordinate directions (x, y, z, w). */
@@ -61,7 +61,43 @@ export function tesseract(dims: number[], pointsPerCell: number, coloring: CubeC
       }
     }
   }
-  return b.build();
+  const cloud = b.build();
+  cloud.radius = 2; // Same normalization for point samples and all 16 mesh corners.
+  cloud.surface = tesseractSurface(coloring);
+  return cloud;
+}
+
+/** The 24 square faces (48 triangles), with separate vertices for per-face colours. */
+function tesseractSurface(coloring: CubeColoring): SurfaceMesh4D {
+  const vertices = new CloudBuilder(96);
+  const triangles: number[] = [];
+  const edges = new Map<string, [number, number]>();
+  let face = 0;
+  for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) {
+    const fixed = [0, 1, 2, 3].filter((k) => k !== a && k !== b);
+    for (let s = 0; s < 4; s++) {
+      const start = vertices.count;
+      const corners: number[][] = [];
+      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const p = [0, 0, 0, 0];
+        p[a] = u; p[b] = v;
+        fixed.forEach((k, i) => { p[k] = s & (1 << i) ? 1 : -1; });
+        const color = coloring === 'direction' ? mix(AXIS_COLORS, [0, 1, 2, 3].map((k) => k === a || k === b ? 1 : 0))
+          : coloring === 'rainbow' ? hsv(face / 24, 0.75, 1) : mix(AXIS_COLORS, p.map((x) => (x + 1) / 2 + 0.05));
+        vertices.addV(p, color);
+        corners.push(p);
+      }
+      triangles.push(start, start + 1, start + 2, start, start + 2, start + 3);
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        const key = [corners[i].join(','), corners[j].join(',')].sort().join('|');
+        if (!edges.has(key)) edges.set(key, [start + i, start + j]);
+      }
+      face++;
+    }
+  }
+  const cloud = vertices.build();
+  return { positions: cloud.positions, colors: cloud.colors, triangles: Uint32Array.from(triangles), edges: Uint32Array.from([...edges.values()].flat()) };
 }
 
 function addSegment(b: CloudBuilder, p: number[], q: number[], cp: RGB, cq: RGB, n: number) {

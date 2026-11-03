@@ -11,11 +11,11 @@ projections:
 - Paper: Keigo Matsumoto, Nami Ogawa, Hiroyuki Inou, Shizuo Kaji, Yutaka Ishii, and Michitaka Hirose. 2019.
   *Polyvision: 4D Space Manipulation through Multiple Projections.* In SIGGRAPH Asia 2019 Emerging Technologies (SA '19), ACM, 36–37.
   <https://dl.acm.org/doi/10.1145/3355049.3360518>
+- The surface-rendering feature is inspired by [Surface4D](https://github.com/romanesco/Surface4D).
 
 The web version keeps the core idea and the mathematics of the original: the simultaneous XYZ / YZW / ZWX / WXY projections,
-manipulating a 4D rotation in the frame of a chosen projection, and the perception experiments. The VR-only, scene-based UI has
-been replaced with a modern web app. This repository is self-contained: the original Unity project is not needed to build, run or
-deploy it.
+manipulating a 4D rotation in the frame of a chosen projection, and the perception experiments. The desktop and mobile interface
+uses a web layout; immersive VR has its own controller-operated menu.
 
 ## Quick start
 
@@ -73,6 +73,9 @@ The largest bundled file is `public/data/bifmeasure.p4b` (5.8 MB), well below th
 - Show all four projections, only the active one, or all but the active one. These are the original *projection types* 4, 1 and 3.
 - Choose the coordinate sets: cyclic (XYZ·YZW·ZWX·WXY) or substitution (XYZ·WYZ·XWZ·XYW).
 - Appearance options:
+  - **Points / Surface / Surface + edges** for the tesseract, Klein bottle and Clifford torus, with adjustable surface opacity.
+    Surface mode uses connected triangle meshes, double-sided shading and structural edges (a sparse grid for curved surfaces).
+    The Klein bottle mesh closes both parameter seams, including the reflected half-period identification.
   - Orthographic or **4D perspective** projection.
   - Mirror image (w ↦ −w).
   - Colouring by the hidden coordinate.
@@ -84,6 +87,14 @@ The largest bundled file is `public/data/bifmeasure.p4b` (5.8 MB), well below th
   - the isoclinic factors (left and right quaternions).
 - Share links that store the object, its parameters, the orientation and the view settings. Also PNG screenshots and an
   English/Japanese interface.
+
+Choose the rendering mode in **Inspector → Surface rendering**, or the **Surface** tab of the VR menu. Objects without a mesh
+continue to use points; switching back to a supported object restores the chosen surface mode. Lab trials keep point rendering.
+The tesseract surface shows its 24 square faces and 32 edges; its cell-selection and density controls apply to point mode.
+Curved surfaces use the object's resolution setting. Point size, point-grid colouring and additive glow apply to point rendering.
+Surface opacity 100% uses ordinary opaque depth testing; lower values use back/front passes for smooth transparency. Intersecting
+transparent faces can still have blending-order artifacts, so the edge overlay is useful when inspecting their structure.
+
 
 ### Manipulate
 
@@ -144,10 +155,33 @@ web equivalents (camera orbit and zoom).
 If the browser supports WebXR (Quest Browser, or Chrome with a headset), *Enter VR* shows the four projections in the original stage
 arrangement.
 
-- **Grip (squeeze):** grab the object. Rotating the controller gives a 3D rotation; moving it gives a 4D rotation, where 1 m is one
-  full turn. This is the original *3D rotation + 4D rotation by translation* mode.
-- **Isoclinic modes:** the left and right hands apply left and right quaternion multiplication.
-- **Trigger:** select the next projection.
+The floating menu opens when you enter VR. Point either controller's laser at a button and pull the trigger. Its five tabs offer
+rotation controls, the full object library and its parameters, projection and appearance settings, surface rendering, and controller instructions.
+The interface follows the app's English/Japanese language setting. A floating **Menu** button remains available when the panel is
+hidden, so the menu is also usable on controllers without face buttons.
+
+| Control | Action |
+| --- | --- |
+| Trigger | Select the pointed menu button or projection; pointing at empty space does nothing. |
+| Grip (squeeze) + wrist rotation | Rotate the object in 3D. |
+| Grip + hand movement | Rotate in 4D, where 1 m is a full turn toward the hidden axis. |
+| Left stick ← / → | Previous / next active projection, once per tilt. |
+| Left stick ↑ / ↓ | Enlarge / shrink the objects, keeping the stage and menu in place. |
+| Right stick | Rotate in the mode selected in the menu: 3D, 4D, or isoclinic. |
+| A (right lower face button) | Pause / resume auto-rotation. |
+| X (left lower face button) | Cycle 3D → 4D → two-hand quaternion mode. |
+| B / Y (upper face buttons) | Show / hide the menu. |
+| Left stick click | Reset orientation and pause auto-rotation. |
+| Right stick click | Reposition the stage and menu in front of your current head position. |
+
+In isoclinic mode, gripping with the left and right hands applies left and right quaternion multiplication. Grip gestures retain
+the combined 3D + 4D behavior in the other modes; the 3D / 4D choice controls the right stick. The menu also provides random
+orientation, size reset, recentering, and **Exit VR**. Experiment-controlled settings stay locked during Lab sessions.
+
+The face-button labels above use the Quest/Touch convention. Input uses the
+[WebXR `xr-standard` mapping](https://www.w3.org/TR/webxr-gamepads-module-1/#xr-standard-gamepad-mapping), with a dead zone for stick
+drift and edge detection for buttons. Touchpad-only controllers use their pad for stick functions and its click to toggle the menu.
+Controllers with an unknown gamepad mapping can still use the laser menu and select/squeeze events.
 
 ## Project layout
 
@@ -155,7 +189,7 @@ arrangement.
 src/
   math/        mat4, quaternion, seeded RNG, rotation4d (projections, manipulation, isoclinic decomposition, spin, PVP)
   geometry/    point-cloud builders, polytopes, surfaces, fractals, PLY/P4B loaders, the object catalog
-  render/      WebGL shaders (4D projection in the vertex shader), multi-viewport renderer, engine loop
+  render/      Point and surface shaders (4D projection in the vertex shader), multi-viewport renderer, engine loop
   interaction/ pointer (mouse/touch/pen) and keyboard controllers
   xr/          WebXR stage and controller manipulation
   lab/         problem generator, session state machine, CSV log, sounds

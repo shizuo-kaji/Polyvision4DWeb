@@ -19,6 +19,7 @@ export function Inspector() {
     <aside className="panel inspector" aria-label={t('Inspector', 'インスペクタ')}>
       <div className="panel-scroll">
         <ObjectSection />
+        <SurfaceSection />
         <ProjectionSection />
         <ManipulationSection />
         <SpinSection />
@@ -89,6 +90,7 @@ function ObjectSection() {
   const objectId = useStore((s) => s.objectId);
   const customName = useStore((s) => s.customName);
   const load = useStore((s) => s.load);
+  const renderMode = useStore((s) => s.renderMode);
   const def = findObject(objectId);
   if (customName) {
     return (
@@ -104,7 +106,7 @@ function ObjectSection() {
       <p className="obj-title">{tr(def.name)}</p>
       <p className="muted small">{tr(def.description)}</p>
       <p className="muted small mono">{load.count.toLocaleString()} {t('points', '点')}</p>
-      {def.params.map((p) => <ParamControl key={p.key} def={p} />)}
+      {def.params.filter((p) => !(def.surface && renderMode !== 'points' && (p.key === 'grid' || (def.id === 'tesseract' && (p.key === 'dims' || p.key === 'density'))))).map((p) => <ParamControl key={p.key} def={p} />)}
     </Section>
   );
 }
@@ -254,14 +256,40 @@ function SpinSection() {
   );
 }
 
+function SurfaceSection() {
+  const t = useT();
+  const st = useStore(useShallow((s) => ({ objectId: s.objectId, customName: s.customName, renderMode: s.renderMode, surfaceOpacity: s.surfaceOpacity, set: s.set })));
+  const available = !st.customName && !!findObject(st.objectId)?.surface;
+  return (
+    <Section title={t('Surface rendering', '面の表示')}>
+      <Segmented
+        label={t('Rendering mode', '描画方法')}
+        size="sm"
+        value={available ? st.renderMode : 'points'}
+        onChange={(renderMode) => st.set({ renderMode })}
+        options={[
+          { value: 'points', label: t('Points', '点群') },
+          { value: 'surface', label: t('Surface', '面'), disabled: !available },
+          { value: 'surfaceEdges', label: t('Surface + edges', '面＋辺'), disabled: !available },
+        ]}
+      />
+      {available && st.renderMode !== 'points' && (
+        <Slider label={t('Surface opacity', '面の不透明度')} min={0.1} max={1} step={0.05} value={st.surfaceOpacity} onChange={(surfaceOpacity) => st.set({ surfaceOpacity })} format={(v) => `${Math.round(v * 100)}%`} />
+      )}
+      {!available && <p className="muted small">{t('Surfaces are available for the tesseract, Klein bottle and Clifford torus.', '面表示は超立方体・クラインの壺・クリフォードトーラスに対応しています。')}</p>}
+    </Section>
+  );
+}
+
 function AppearanceSection() {
   const t = useT();
   const set = useStore((s) => s.set);
-  const st = useStore(useShallow((s) => ({ pointScale: s.pointScale, glow: s.glow, fog: s.fog, colorMode: s.colorMode, showGizmo: s.showGizmo, showLabels: s.showLabels, mirror: s.mirror })));
+  const st = useStore(useShallow((s) => ({ pointScale: s.pointScale, glow: s.glow, fog: s.fog, colorMode: s.colorMode, showGizmo: s.showGizmo, showLabels: s.showLabels, mirror: s.mirror, renderMode: s.renderMode, objectId: s.objectId, customName: s.customName })));
   const lab = useStore((s) => s.mode === 'lab');
+  const surface = !lab && st.renderMode !== 'points' && !st.customName && !!findObject(st.objectId)?.surface;
   return (
     <Section title={t('Appearance', '表示')} defaultOpen={!lab}>
-      <Slider label={t('Point size', '点の大きさ')} min={0.25} max={6} step={0.05} value={st.pointScale} onChange={(v) => set({ pointScale: v })} format={(v) => `${v.toFixed(2)}×`} />
+      {!surface && <Slider label={t('Point size', '点の大きさ')} min={0.25} max={6} step={0.05} value={st.pointScale} onChange={(v) => set({ pointScale: v })} format={(v) => `${v.toFixed(2)}×`} />}
       <Slider label={t('Depth fog', '奥行きフォグ')} min={0} max={1} step={0.05} value={st.fog} onChange={(v) => set({ fog: v })} format={(v) => v.toFixed(2)} />
       {!lab && (
         <div className="field">
@@ -277,7 +305,7 @@ function AppearanceSection() {
           />
         </div>
       )}
-      <Toggle label={t('Additive glow', '加算合成グロー')} checked={st.glow} onChange={(v) => set({ glow: v })} />
+      {!surface && <Toggle label={t('Additive glow', '加算合成グロー')} checked={st.glow} onChange={(v) => set({ glow: v })} />}
       <Toggle label={t('Axis labels', '軸ラベル')} checked={st.showLabels} onChange={(v) => set({ showLabels: v })} />
       {!lab && <Toggle label={t('4D axes gizmo', '4次元軸ギズモ')} checked={st.showGizmo} onChange={(v) => set({ showGizmo: v })} />}
       {!lab && <Toggle label={t('Mirror image (w ↦ −w)', '鏡像 (w ↦ −w)')} checked={st.mirror} onChange={(v) => set({ mirror: v })} />}

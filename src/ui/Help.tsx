@@ -5,6 +5,7 @@ import { Icon } from './icons';
 
 export const ORIGINAL_URL = 'https://github.com/romanesco/Polyvision_remake';
 export const PAPER_URL = 'https://dl.acm.org/doi/10.1145/3355049.3360518';
+const SURFACE_URL = 'https://github.com/romanesco/Surface4D';
 
 export function Help() {
   const t = useT();
@@ -55,6 +56,13 @@ export function Help() {
               <li><strong>qx / xq̄</strong> — {t('left and right isoclinic rotations: SO(4) = (S³ × S³)/±1, the two-handed quaternion mode.', '左・右等傾回転。SO(4) = (S³ × S³)/±1 による両手クォータニオン操作。')}</li>
               <li><strong><Icon name="hand" size={14} /></strong> — {t('grab the tip of any 4D axis and move it — its depth in the hidden direction is kept on the unit sphere (principal vanishing points).', '4次元の軸の先端をつかんで動かす。隠れた方向の成分は単位球面上に保たれる（主消失点）。')}</li>
             </ul>
+            <h3>{t('Surface rendering', '面の表示')}</h3>
+            <p className="muted small">
+              {t(
+                'The tesseract, Klein bottle and Clifford torus support Points, Surface and Surface + edges. Use the Surface rendering section of the Inspector, or the Surface tab in VR, to switch modes and adjust opacity. Other objects use points.',
+                '超立方体・クラインの壺・クリフォードトーラスでは「点群」「面」「面＋辺」を切り替えられます。インスペクタの「面の表示」、またはVRメニューの「面」タブから、不透明度も調整できます。他の物体は点群で表示します。',
+              )}
+            </p>
             <h3>{t('Lab', 'ラボ')}</h3>
             <p className="muted small">
               {t(
@@ -75,6 +83,22 @@ export function Help() {
                 ))}
               </tbody>
             </table>
+            <h3>{t('VR controllers', 'VR コントローラー')}</h3>
+            <p className="muted small">
+              {t(
+                'Point and pull the trigger to choose a menu button or projection. Grip and turn for 3D rotation, or move your hand for 4D rotation. The VR menu includes the object library, display settings and a full control guide.',
+                'レーザーで指してトリガーを引くと、メニューや投影を選べます。グリップを握り、手首を回すと3D回転、手を移動すると4D回転です。VRメニューには物体ライブラリ・表示設定・詳しい操作説明があります。',
+              )}
+            </p>
+            <table className="keys">
+              <tbody>
+                <tr><td>{t('Left stick', '左スティック')}</td><td>{t('← → projection / ↑ ↓ size', '左右で投影切替・上下で拡大縮小')}</td></tr>
+                <tr><td>{t('Right stick', '右スティック')}</td><td>{t('Rotate in the chosen mode', '選択したモードで回転')}</td></tr>
+                <tr><td>A / X</td><td>{t('Auto-rotation / rotation mode', '自動回転／回転モード切替')}</td></tr>
+                <tr><td>B / Y</td><td>{t('Open / close VR menu', 'VRメニュー開閉')}</td></tr>
+                <tr><td>{t('Stick click L / R', 'スティック押込 左／右')}</td><td>{t('Reset orientation / recenter stage', '向きをリセット／目の前に再配置')}</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
         <p className="muted small foot">
@@ -85,6 +109,11 @@ export function Help() {
             Polyvision: 4D Space Manipulation through Multiple Projections
           </a>
           {t(' (SIGGRAPH Asia 2019 Emerging Technologies).', '（SIGGRAPH Asia 2019 Emerging Technologies）')}
+          <br />
+          {t('Surface rendering inspired by ', '面描画の参考: ')}
+          <a href={SURFACE_URL} target="_blank" rel="noreferrer">Surface4D</a>
+          {' · © 2019 romanesco · '}
+          <a href={`${SURFACE_URL}/blob/master/LICENSE`} target="_blank" rel="noreferrer">MIT License</a>
         </p>
       </div>
     </div>

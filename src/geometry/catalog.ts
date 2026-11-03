@@ -32,6 +32,8 @@ export interface ObjectDef {
   description: I18n;
   /** Suggested point size (px at 1× zoom on a ~900 px tall viewport). */
   pointSize: number;
+  /** Has connected surface geometry in addition to point samples. */
+  surface?: boolean;
   params: ParamDef[];
   /** Approximate download size for data objects. */
   download?: string;
@@ -73,7 +75,7 @@ const nums = (p: Params, k: string) => (Array.isArray(p[k]) ? (p[k] as number[])
 
 export const CATALOG: ObjectDef[] = [
   {
-    id: 'tesseract', category: 'polytopes', glyph: '⧈', pointSize: 3,
+    id: 'tesseract', category: 'polytopes', glyph: '⧈', pointSize: 3, surface: true,
     name: { en: 'Tesseract', ja: '正八胞体（超立方体）' },
     description: {
       en: 'The 4D hypercube [−1, 1]⁴: 16 vertices, 32 edges, 24 squares and 8 cubic cells.',
@@ -145,7 +147,7 @@ export const CATALOG: ObjectDef[] = [
     generate: () => standardAxes(AXIS_COLORS),
   },
   {
-    id: 'clifford-torus', category: 'manifolds', glyph: '◎', pointSize: 2.5,
+    id: 'clifford-torus', category: 'manifolds', glyph: '◎', pointSize: 2.5, surface: true,
     name: { en: 'Clifford torus', ja: 'クリフォードトーラス' },
     description: {
       en: 'The flat torus S¹ × S¹ sitting inside the 3-sphere. It has no curvature at all.',
@@ -155,7 +157,7 @@ export const CATALOG: ObjectDef[] = [
     generate: (p) => cliffordTorus(num(p, 'resolution'), bool(p, 'grid') ? 10 : 0),
   },
   {
-    id: 'klein-bottle', category: 'manifolds', glyph: '∞', pointSize: 2,
+    id: 'klein-bottle', category: 'manifolds', glyph: '∞', pointSize: 2, surface: true,
     name: { en: 'Klein bottle', ja: 'クラインの壺' },
     description: {
       en: 'A one-sided closed surface. In 3D it must pass through itself; in 4D it does not.',

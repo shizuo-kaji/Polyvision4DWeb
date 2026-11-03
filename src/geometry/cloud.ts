@@ -5,6 +5,16 @@ export interface PointCloud4D {
   count: number;
   /** Max Euclidean norm of the points (used to normalize every object to the unit 4-ball). */
   radius: number;
+  /** Optional connected surface, alongside the original point samples. */
+  surface?: SurfaceMesh4D;
+}
+
+export interface SurfaceMesh4D {
+  positions: Float32Array; // xyzw; may share the cloud's positions
+  colors: Uint8Array; // RGB
+  triangles: Uint32Array;
+  /** Structural edges or a sparse parameter grid, without triangulation diagonals. */
+  edges: Uint32Array;
 }
 
 export type RGB = [number, number, number];

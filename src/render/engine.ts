@@ -72,6 +72,8 @@ export class Engine {
       hiddenColor: st.colorMode === 'hidden' && !lab,
       glow: st.glow,
       fog: st.fog,
+      renderMode: lab ? 'points' : st.renderMode,
+      surfaceOpacity: st.surfaceOpacity,
       zoom: st.zoom,
       showGizmo: st.showGizmo && !lab,
       showLabels: st.showLabels,
@@ -89,7 +91,7 @@ export class Engine {
     this.keyboard.update(dt);
     scene.tick(dt);
     if (this.renderer.renderer.xr.isPresenting && this.xr) {
-      this.xr.render();
+      this.xr.render(dt);
       return;
     }
     this.renderer.render(this.frameState());
@@ -123,7 +125,9 @@ export class Engine {
     gl.xr.enabled = true;
     gl.xr.setReferenceSpaceType('local-floor');
     await gl.xr.setSession(session);
+    this.xr.start();
     session.addEventListener('end', () => {
+      this.xr?.end();
       gl.xr.enabled = false;
       this.resize();
     });
@@ -136,6 +140,7 @@ export class Engine {
     this.unsubCloud();
     this.pointer.dispose();
     this.keyboard.dispose();
+    this.xr?.dispose();
     this.renderer.dispose();
   }
 }

@@ -1,5 +1,6 @@
 import { CloudBuilder, hsv, type PointCloud4D, type RGB } from './cloud';
 import type { Rng } from '../math/random';
+import { gridSurface } from './mesh';
 
 const TAU = Math.PI * 2;
 
@@ -11,10 +12,13 @@ function gridColor(i: number, j: number, n: number, m: number, lines: number): R
 
 /** Klein bottle embedded in R⁴ (port of `KleinBottle.kleinbottle2`, R = 0.25, P = 1, ε = 0.25). */
 export function kleinBottle(n: number, gridLines: number): PointCloud4D {
+  // The reflected seam has a half-period shift; an even grid closes it exactly.
+  n = Math.max(4, Math.round(n / 2) * 2);
   const R = 0.25;
   const P = 1;
   const eps = 0.25;
   const b = new CloudBuilder(n * n);
+  const surfaceColors = new Uint8Array(n * n * 3);
   for (let i = 0; i < n; i++) {
     const u = (TAU * i) / n;
     for (let j = 0; j < n; j++) {
@@ -28,9 +32,12 @@ export function kleinBottle(n: number, gridLines: number): PointCloud4D {
       ];
       // Same axis assignment as the Unity scene: (z, x, w | y).
       b.addV([p[2], p[0], p[3], p[1]], gridColor(i, j, n, n, gridLines));
+      surfaceColors.set(gridColor(i, j, n, n, 0).map((c) => Math.round(c * 255)), (i * n + j) * 3);
     }
   }
-  return b.build();
+  const cloud = b.build();
+  cloud.surface = gridSurface(cloud, n, true, surfaceColors);
+  return cloud;
 }
 
 /** Real projective plane via the Veronese-type map S² → R⁴ (port of Pcx4D `RP2`). */
@@ -52,15 +59,19 @@ export function projectivePlane(n: number, gridLines: number, elongation = 1): P
 export function cliffordTorus(n: number, gridLines: number): PointCloud4D {
   const r = Math.SQRT1_2;
   const b = new CloudBuilder(n * n);
+  const surfaceColors = new Uint8Array(n * n * 3);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       const u = (TAU * i) / n;
       const v = (TAU * j) / n;
       const c: RGB = gridLines > 0 && (i % gridLines === 0 || j % gridLines === 0) ? [1, 1, 1] : hsv(i / n, 0.55, 0.65 + 0.35 * Math.cos(v) ** 2);
       b.add(r * Math.cos(u), r * Math.sin(u), r * Math.cos(v), r * Math.sin(v), ...c);
+      surfaceColors.set(hsv(i / n, 0.55, 0.65 + 0.35 * Math.cos(v) ** 2).map((x) => Math.round(x * 255)), (i * n + j) * 3);
     }
   }
-  return b.build();
+  const cloud = b.build();
+  cloud.surface = gridSurface(cloud, n, false, surfaceColors);
+  return cloud;
 }
 
 /**

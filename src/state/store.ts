@@ -9,6 +9,7 @@ export type Layout = 'grid' | 'focus' | 'diamond';
 export type Visibility = 'all' | 'selected' | 'others';
 export type ManipMode = 'rotate3d' | 'rotate4d' | 'isoLeft' | 'isoRight' | 'pvp';
 export type ColorMode = 'original' | 'hidden';
+export type RenderMode = 'points' | 'surface' | 'surfaceEdges';
 
 export interface LoadState {
   status: 'idle' | 'loading' | 'ready' | 'error';
@@ -39,6 +40,8 @@ export interface ViewSettings {
   mirror: boolean;
   pointScale: number;
   colorMode: ColorMode;
+  renderMode: RenderMode;
+  surfaceOpacity: number;
   glow: boolean;
   fog: number;
   showGizmo: boolean;
@@ -55,13 +58,18 @@ interface Actions {
   setParam: (key: string, value: Params[string]) => void;
 }
 
-export const PERSISTED_KEYS = ['lang', 'pointScale', 'colorMode', 'glow', 'fog', 'showGizmo', 'showLabels', 'layout', 'projectionSet'] as const;
+export const PERSISTED_KEYS = ['lang', 'pointScale', 'colorMode', 'renderMode', 'surfaceOpacity', 'glow', 'fog', 'showGizmo', 'showLabels', 'layout', 'projectionSet'] as const;
 const STORAGE_KEY = 'polyvision:prefs:v2';
 
 function loadPrefs(): Partial<ViewSettings> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Partial<ViewSettings>) : {};
+    if (!raw) return {};
+    const prefs = JSON.parse(raw) as Partial<ViewSettings>;
+    if (!['points', 'surface', 'surfaceEdges'].includes(prefs.renderMode ?? '')) delete prefs.renderMode;
+    if (typeof prefs.surfaceOpacity === 'number' && Number.isFinite(prefs.surfaceOpacity)) prefs.surfaceOpacity = Math.max(0.1, Math.min(1, prefs.surfaceOpacity));
+    else delete prefs.surfaceOpacity;
+    return prefs;
   } catch {
     return {};
   }
@@ -87,6 +95,8 @@ export const DEFAULT_SETTINGS: ViewSettings = {
   mirror: false,
   pointScale: 1,
   colorMode: 'original',
+  renderMode: 'points',
+  surfaceOpacity: 0.45,
   glow: false,
   fog: 0.35,
   showGizmo: true,
