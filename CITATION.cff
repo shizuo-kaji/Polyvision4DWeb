@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this software in academic work, please cite the paper below."
+type: software
+title: "Polyvision4DWeb"
+authors:
+  - family-names: Kaji
+    given-names: Shizuo
+    orcid: "https://orcid.org/0000-0002-7856-6536"
+repository-code: "https://github.com/shizuo-kaji/Polyvision4DWeb"
+url: "https://shizuo-kaji.github.io/Polyvision4DWeb/"
+preferred-citation:
+  type: conference-paper
+  title: "Polyvision: 4D Space Manipulation through Multiple Projections"
+  authors:
+    - family-names: Matsumoto
+      given-names: Keigo
+    - family-names: Ogawa
+      given-names: Nami
+    - family-names: Inou
+      given-names: Hiroyuki
+    - family-names: Kaji
+      given-names: Shizuo
+      orcid: "https://orcid.org/0000-0002-7856-6536"
+    - family-names: Ishii
+      given-names: Yutaka
+    - family-names: Hirose
+      given-names: Michitaka
+  collection-title: "SIGGRAPH Asia 2019 Emerging Technologies"
+  start: 36
+  end: 37
+  year: 2019
+  doi: "10.1145/3355049.3360518"
