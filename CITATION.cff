@@ -6,6 +6,7 @@ authors:
   - family-names: Kaji
     given-names: Shizuo
     orcid: "https://orcid.org/0000-0002-7856-6536"
+license: MIT
 repository-code: "https://github.com/shizuo-kaji/Polyvision4DWeb"
 url: "https://shizuo-kaji.github.io/Polyvision4DWeb/"
 preferred-citation:
