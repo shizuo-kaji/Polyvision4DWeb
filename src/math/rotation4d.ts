@@ -40,13 +40,36 @@ export interface ProjectionInfo {
   shown: [number, number, number];
   /** Object axis index that is hidden in this projection. */
   hidden: number;
+  /** Sign of the hidden display coordinate relative to the positive object axis (+1 or -1). */
+  hiddenSign: 1 | -1;
 }
 
 export function projectionInfo(set: ProjectionSet, i: number): ProjectionInfo {
   const P = projectionMatrices(set)[i];
   const axisOfRow = (r: number) => [0, 1, 2, 3].find((c) => P[r * 4 + c] !== 0)!;
   const shown: [number, number, number] = [axisOfRow(0), axisOfRow(1), axisOfRow(2)];
-  return { label: shown.map((a) => AXES[a].toUpperCase()).join(''), shown, hidden: axisOfRow(3) };
+  const hidden = axisOfRow(3);
+  const hiddenSign: 1 | -1 = P[12 + hidden] < 0 ? -1 : 1;
+  return { label: shown.map((a) => AXES[a].toUpperCase()).join(''), shown, hidden, hiddenSign };
+}
+
+/**
+ * Unit normal in `targetView`'s display coordinates corresponding to the hidden axis of `selectedView`.
+ * Returns (0, 0, 0, 1) when targetView === selectedView.
+ */
+export function sharedSliceNormal(set: ProjectionSet, selectedView: number, targetView: number): Vec4 {
+  const Ps = projectionMatrices(set);
+  const Pdef = Ps[selectedView];
+  const Ptgt = Ps[targetView];
+  // Object-space normal = P_selected^T * e_w = 4th row of P_selected
+  const nObj: Vec4 = [Pdef[12], Pdef[13], Pdef[14], Pdef[15]];
+  // Transform into targetView's display frame
+  return [
+    Ptgt[0] * nObj[0] + Ptgt[1] * nObj[1] + Ptgt[2] * nObj[2] + Ptgt[3] * nObj[3],
+    Ptgt[4] * nObj[0] + Ptgt[5] * nObj[1] + Ptgt[6] * nObj[2] + Ptgt[7] * nObj[3],
+    Ptgt[8] * nObj[0] + Ptgt[9] * nObj[1] + Ptgt[10] * nObj[2] + Ptgt[11] * nObj[3],
+    Ptgt[12] * nObj[0] + Ptgt[13] * nObj[1] + Ptgt[14] * nObj[2] + Ptgt[15] * nObj[3],
+  ];
 }
 
 /** Conjugate a rotation acting in display coordinates of a projection back to object coordinates: Pᵀ A P. */
@@ -290,6 +313,133 @@ export function alignmentDistance(A: Mat4, B: Mat4): number {
 /** Geodesic-ish angle (degrees) between two rotations, from the largest rotation angle of Bᵀ A. */
 export function rotationDifferenceDegrees(A: Mat4, B: Mat4): number {
   return (rotationAngles(multiply(transpose(B), A))[0] * 180) / Math.PI;
+}
+
+/** Shortest geodesic power q^t of a unit quaternion. */
+function qpow(q: Quat, t: number): Quat {
+  const w = Math.max(-1, Math.min(1, q[3]));
+  const theta = Math.acos(w);
+  const s = Math.hypot(q[0], q[1], q[2]);
+  if (s < 1e-10) {
+    return w < 0 ? [Math.sin(Math.PI * t), 0, 0, Math.cos(Math.PI * t)] : [0, 0, 0, 1];
+  }
+  const nt = theta * t;
+  const k = Math.sin(nt) / s;
+  return [q[0] * k, q[1] * k, q[2] * k, Math.cos(nt)];
+}
+
+/** Smooth geodesic interpolation in SO(4) using the double cover S³ × S³. */
+export function slerpSO4(A: Mat4, B: Mat4, t: number): Mat4 {
+  if (t <= 0) return orthonormalize(A);
+  if (t >= 1) return orthonormalize(B);
+  const D = multiply(transpose(A), B);
+  let { left, right } = isoclinicDecomposition(D);
+  if (left[3] + right[3] < 0) {
+    left = [-left[0], -left[1], -left[2], -left[3]];
+    right = [-right[0], -right[1], -right[2], -right[3]];
+  }
+  return orthonormalize(multiply(A, isoclinic(qpow(left, t), qpow(right, t))));
+}
+
+/** Aligns the main diagonal (1, 1, 1, 1) with the w-axis (classic vertex-first 4D slice). */
+export function diagonalOrientation(): Mat4 {
+  return rotationBetween([0.5, 0.5, 0.5, 0.5], [0, 0, 0, 1]);
+}
+
+/** Balanced 45° tilt in both xw and yz planes. */
+export function isoclinicTiltOrientation(): Mat4 {
+  return multiply(coordinatePlaneRotation(0, 3, Math.PI / 4), coordinatePlaneRotation(1, 2, Math.PI / 4));
+}
+
+export interface InvariantPlanes {
+  u1: Vec4;
+  v1: Vec4;
+  u2: Vec4;
+  v2: Vec4;
+  w1: number;
+  w2: number;
+}
+
+/**
+ * Exact orthogonal invariant rotation planes of a skew-symmetric 4D bivector `omega = [xy, xz, xw, yz, yw, zw]`.
+ * Uses the exact invariants w₁²+w₂² = Σω² and w₁w₂ = |Pf(B)| so (M − w₂²I) projects onto the w₁ plane directly.
+ */
+export function bivectorPlanes(omega: ArrayLike<number>): InvariantPlanes | null {
+  const s2 =
+    omega[0] * omega[0] + omega[1] * omega[1] + omega[2] * omega[2] +
+    omega[3] * omega[3] + omega[4] * omega[4] + omega[5] * omega[5];
+  if (s2 < 1e-12) return null;
+  const pf = Math.abs(omega[0] * omega[5] - omega[1] * omega[4] + omega[2] * omega[3]);
+  const sum = Math.sqrt(Math.max(0, s2 + 2 * pf));
+  const diff = Math.sqrt(Math.max(0, s2 - 2 * pf));
+  const w1 = (sum + diff) * 0.5;
+  const w2 = (sum - diff) * 0.5;
+  const B = bivector(omega);
+  const M = multiply(transpose(B), B);
+  const mulB = (v: Vec4): Vec4 => [
+    B[0] * v[0] + B[1] * v[1] + B[2] * v[2] + B[3] * v[3],
+    B[4] * v[0] + B[5] * v[1] + B[6] * v[2] + B[7] * v[3],
+    B[8] * v[0] + B[9] * v[1] + B[10] * v[2] + B[11] * v[3],
+    B[12] * v[0] + B[13] * v[1] + B[14] * v[2] + B[15] * v[3],
+  ];
+
+  // Pick u1 from the column of (M - w2^2 I) with largest norm; for isoclinic (w1 ≈ w2), pick e_0.
+  let u1: Vec4 = [1, 0, 0, 0];
+  if (w1 - w2 > 1e-6) {
+    const w2sq = w2 * w2;
+    let bestNorm = -1;
+    for (let c = 0; c < 4; c++) {
+      const col: Vec4 = [M[c], M[4 + c], M[8 + c], M[12 + c]];
+      col[c] -= w2sq;
+      const n = Math.hypot(col[0], col[1], col[2], col[3]);
+      if (n > bestNorm) {
+        bestNorm = n;
+        u1 = [col[0] / n, col[1] / n, col[2] / n, col[3] / n];
+      }
+    }
+  }
+  const bu1 = mulB(u1);
+  const v1 = normalize4(bu1);
+
+  // Build u2 orthogonal to {u1, v1}.
+  let u2: Vec4 = [0, 0, 1, 0];
+  let bestOrth = -1;
+  for (let k = 0; k < 4; k++) {
+    const e: Vec4 = [0, 0, 0, 0];
+    e[k] = 1;
+    const d1 = dot4(e, u1), d2 = dot4(e, v1);
+    const o: Vec4 = [e[0] - d1 * u1[0] - d2 * v1[0], e[1] - d1 * u1[1] - d2 * v1[1], e[2] - d1 * u1[2] - d2 * v1[2], e[3] - d1 * u1[3] - d2 * v1[3]];
+    const n = Math.hypot(o[0], o[1], o[2], o[3]);
+    if (n > bestOrth) {
+      bestOrth = n;
+      u2 = [o[0] / n, o[1] / n, o[2] / n, o[3] / n];
+    }
+  }
+  let v2: Vec4;
+  if (w2 > 1e-6) {
+    v2 = normalize4(mulB(u2));
+  } else {
+    // Orthogonal complement of {u1, v1, u2}
+    v2 = [0, 0, 0, 1];
+    let bestV = -1;
+    for (let k = 0; k < 4; k++) {
+      const e: Vec4 = [0, 0, 0, 0];
+      e[k] = 1;
+      const d1 = dot4(e, u1), d2 = dot4(e, v1), d3 = dot4(e, u2);
+      const o: Vec4 = [
+        e[0] - d1 * u1[0] - d2 * v1[0] - d3 * u2[0],
+        e[1] - d1 * u1[1] - d2 * v1[1] - d3 * u2[1],
+        e[2] - d1 * u1[2] - d2 * v1[2] - d3 * u2[2],
+        e[3] - d1 * u1[3] - d2 * v1[3] - d3 * u2[3],
+      ];
+      const n = Math.hypot(o[0], o[1], o[2], o[3]);
+      if (n > bestV) {
+        bestV = n;
+        v2 = [o[0] / n, o[1] / n, o[2] / n, o[3] / n];
+      }
+    }
+  }
+  return { u1, v1, u2, v2, w1, w2 };
 }
 
 /** Shortcut used by the Lab (`SqrDist`), kept public for tests. */

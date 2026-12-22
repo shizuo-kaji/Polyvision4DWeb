@@ -22,7 +22,7 @@ export function Help() {
     [<><Kbd>Space</Kbd> / <Kbd>1</Kbd>–<Kbd>4</Kbd></>, 'Next / choose active projection', '次の投影 / 投影を選ぶ'],
     [<Kbd>T</Kbd>, 'Cycle manipulation mode', '操作モードを切替'],
     [<Kbd>L</Kbd>, 'Cycle layout (grid, focus, stage)', 'レイアウト切替（グリッド・フォーカス・ステージ）'],
-    [<Kbd>V</Kbd>, '4D perspective on / off', '4次元透視投影の切替'],
+    [<Kbd>V</Kbd>, 'Cycle projection (Ortho / 4D Perspective / S³ Stereographic)', '投影方式の切替（平行 / 4D透視 / 立体射影）'],
     [<Kbd>P</Kbd>, 'Auto-rotation on / off', '自動回転の切替'],
     [<Kbd>N</Kbd>, 'Random orientation', 'ランダムな向き'],
     [<Kbd>0</Kbd>, 'Reset orientation', '向きをリセット'],
@@ -32,6 +32,9 @@ export function Help() {
     [<Kbd>A</Kbd>, '4D axes gizmo', '4次元軸ギズモ'],
     [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Point size', '点の大きさ'],
     [<Kbd>G</Kbd>, 'Additive glow', 'グロー'],
+    [<Kbd>B</Kbd>, 'Cycle surface mode (Points / Surface + edges / Surface)', '面表示の切替（点群 / 面＋辺 / 面）'],
+    [<Kbd>X</Kbd>, 'Cycle 4D cross-section (Off / Ghost / Clip / Exact Section)', '4次元断面スライスの切替（オフ / ゴースト / 帯のみ / 厳密断面）'],
+    [<Kbd>O</Kbd>, 'Show / hide Guided 4D Demos', '4次元ガイドデモの表示 / 非表示'],
     [<Kbd>K</Kbd>, 'Screenshot', 'スクリーンショット'],
   ];
   return (
@@ -59,8 +62,15 @@ export function Help() {
             <h3>{t('Surface rendering', '面の表示')}</h3>
             <p className="muted small">
               {t(
-                'The tesseract, Klein bottle and Clifford torus support Points, Surface and Surface + edges. Use the Surface rendering section of the Inspector, or the Surface tab in VR, to switch modes and adjust opacity. Other objects use points.',
-                '超立方体・クラインの壺・クリフォードトーラスでは「点群」「面」「面＋辺」を切り替えられます。インスペクタの「面の表示」、またはVRメニューの「面」タブから、不透明度も調整できます。他の物体は点群で表示します。',
+                'Fifteen objects — all six regular polytopes (with exact tetrahedral cross-section caps), duoprism, Klein bottle, Clifford torus, ℝP², linked S²∪S¹, Riemann surfaces, trefoil knots, spun trefoil, and Fermat curves — support Points, Surface and Surface + edges (press B).',
+                '正多胞体6種（厳密な四面体断面キャップ対応）・デュオプリズム・クラインの壺・クリフォードトーラス・ℝP²・球面と円環の絡み目・リーマン面・三葉結び目・回転三葉結び目・フェルマー曲線の計15オブジェクトが面表示に対応しています（B キーで切替）。',
+              )}
+            </p>
+            <h3>{t('4D Cross-Section Slicing & Demos', '4次元断面スライスとガイドデモ')}</h3>
+            <p className="muted small">
+              {t(
+                'Press X to cut any object with a 3D hyperplane in Ghost, Clip, or Exact Section mode (lit Marching Tetrahedra caps on polytopes, exact contour curves on surfaces). Hover any vertex to trigger Linked Brushing across all 4 projections. Press O for 12 interactive stories.',
+                'X キーで「ゴースト / 帯のみ / 厳密断面」を切り替えられます（多胞体は GPU Marching Tetrahedra のソリッド断面キャップ、曲面は厳密な断面曲線）。頂点にホバーすると全4投影で同じ4次元点が連動表示されます。O キーで12個のガイドデモを開けます。',
               )}
             </p>
             <h3>{t('Lab', 'ラボ')}</h3>

@@ -5,7 +5,56 @@ import { scene } from './scene';
 import { useStore } from './store';
 
 let requestId = 0;
-const cache = new Map<string, PointCloud4D>();
+const MAX_CACHE = 14;
+const MAX_CACHE_BYTES = 128 * 1024 * 1024;
+const cache = new Map<string, { cloud: PointCloud4D; pinned: boolean; bytes: number }>();
+
+function cloudBytes(cloud: PointCloud4D): number {
+  let b = cloud.positions.byteLength + cloud.colors.byteLength;
+  if (cloud.surface) {
+    if (cloud.surface.positions !== cloud.positions) b += cloud.surface.positions.byteLength;
+    if (cloud.surface.colors !== cloud.colors) b += cloud.surface.colors.byteLength;
+    b += cloud.surface.triangles.byteLength + cloud.surface.edges.byteLength;
+    if (cloud.surface.cells) {
+      b += cloud.surface.cells.positions.byteLength + cloud.surface.cells.tets.byteLength + cloud.surface.cells.cellColors.byteLength;
+    }
+  }
+  return b;
+}
+
+function cacheTotalBytes(): number {
+  let total = 0;
+  for (const v of cache.values()) total += v.bytes;
+  return total;
+}
+
+function cacheGet(key: string): PointCloud4D | undefined {
+  const entry = cache.get(key);
+  if (!entry) return undefined;
+  cache.delete(key);
+  cache.set(key, entry);
+  return entry.cloud;
+}
+
+function cacheSet(key: string, cloud: PointCloud4D, pinned: boolean) {
+  const bytes = cloudBytes(cloud);
+  if (!pinned && bytes > MAX_CACHE_BYTES * 0.6) return;
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, { cloud, pinned, bytes });
+  while (cache.size > MAX_CACHE || cacheTotalBytes() > MAX_CACHE_BYTES) {
+    const oldest = [...cache.entries()].find(([, v]) => !v.pinned);
+    if (!oldest) break;
+    cache.delete(oldest[0]);
+  }
+}
+
+export function clearObjectCache() {
+  cache.clear();
+}
+
+export function cacheStats(): { entries: number; bytes: number } {
+  return { entries: cache.size, bytes: cacheTotalBytes() };
+}
 
 function cacheKey(id: string, params: Params, seed: number) {
   return `${id}|${seed}|${JSON.stringify(params)}`;
@@ -20,12 +69,12 @@ export async function loadObject(id: string, params?: Params, opts: { keepRotati
   st.set({ objectId: def.id, params: p, customName: null, load: { status: 'loading', count: st.load.count } });
   try {
     const key = cacheKey(def.id, p, st.seed);
-    let cloud = cache.get(key);
+    let cloud = cacheGet(key);
     if (!cloud) {
       // let the UI paint the loading state before heavy work
       await new Promise((r) => setTimeout(r, 0));
       cloud = await def.generate(p, { baseUrl: document.baseURI, seed: st.seed });
-      if (def.category === 'data') cache.set(key, cloud);
+      cacheSet(key, cloud, def.category === 'data' || def.id === 'bifmeasure');
     }
     if (my !== requestId) return;
     scene.setCloud(cloud);
@@ -95,7 +144,7 @@ function parseTable(text: string): PointCloud4D {
 export function encodeShareState(): string {
   const st = useStore.getState();
   const R = Array.from(scene.rotation, (x) => Math.round(x * 1e4) / 1e4);
-  const data = {
+  const data: Record<string, unknown> = {
     o: st.objectId,
     p: st.params,
     r: R,
@@ -110,6 +159,18 @@ export function encodeShareState(): string {
     rm: st.renderMode,
     so: st.surfaceOpacity,
   };
+  if (st.sliceMode !== 'off') {
+    data.sm = st.sliceMode;
+    data.sp2 = Math.round(scene.slicePos * 1e3) / 1e3;
+    data.sw = Math.round(st.sliceWidth * 1e3) / 1e3;
+    if (st.sliceAuto) data.sa = 1;
+    if (st.sliceFrame !== 'perView') data.sf = st.sliceFrame;
+  }
+  if (st.projMode !== 'ortho') data.pm = st.projMode;
+  if (st.isoContours) data.ic = 1;
+  if (st.colorMode !== 'original') data.cm = st.colorMode;
+  if (st.glow) data.gl = 1;
+  if (st.cameraW !== 3) data.cw = Math.round(st.cameraW * 1e2) / 1e2;
   return '#v1=' + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
 }
 
@@ -121,18 +182,33 @@ export function decodeShareState(hash: string): boolean {
     const def = findObject(data.o);
     if (!def) return false;
     const st = useStore.getState();
+    const sliceMode = ['off', 'ghost', 'clip', 'section'].includes(data.sm) ? data.sm : 'off';
+    const slicePos = Number.isFinite(data.sp2) ? Math.max(-1, Math.min(1, data.sp2)) : 0;
+    const sliceWidth = Number.isFinite(data.sw) ? Math.max(0.03, Math.min(0.45, data.sw)) : 0.14;
+    const projMode = ['ortho', 'persp', 'stereo'].includes(data.pm) ? data.pm : (data.q ? 'persp' : 'ortho');
     st.set({
       projectionSet: data.s ? 'substitution' : 'cyclic',
       visibility: ['all', 'selected', 'others'].includes(data.v) ? data.v : 'all',
       layout: ['grid', 'focus', 'diamond'].includes(data.l) ? data.l : st.layout,
-      perspective: !!data.q,
+      projMode,
+      perspective: projMode === 'persp',
+      cameraW: Number.isFinite(data.cw) ? Math.max(1.2, Math.min(8, data.cw)) : 3,
       mirror: !!data.m,
       omega: Array.isArray(data.w) && data.w.length === 6 ? data.w.map(Number) : st.omega,
       spinning: !!data.sp,
       selected: Number(data.sel) % 4 || 0,
       renderMode: ['points', 'surface', 'surfaceEdges'].includes(data.rm) ? data.rm : 'points',
       surfaceOpacity: Number.isFinite(data.so) ? Math.max(0.1, Math.min(1, data.so)) : 0.45,
+      sliceMode,
+      sliceFrame: data.sf === 'shared' ? 'shared' : 'perView',
+      slicePos,
+      sliceWidth,
+      sliceAuto: !!data.sa,
+      isoContours: !!data.ic,
+      colorMode: data.cm === 'hidden' ? 'hidden' : 'original',
+      glow: !!data.gl,
     });
+    scene.setSlicePos(slicePos);
     if (Array.isArray(data.r) && data.r.length === 16) scene.setRotation(Float64Array.from(data.r.map(Number)));
     void loadObject(def.id, { ...defaultParams(def), ...(data.p ?? {}) }, { keepRotation: true });
     return true;

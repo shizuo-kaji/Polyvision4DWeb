@@ -25,6 +25,8 @@ const PATHS = {
   sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
   hand: 'M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6.5 7S5 17 4 14l-1-3a1.5 1.5 0 0 1 2.8-1L8 13',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  slice: 'M3 12h18M7 5h10l-2 4H9zM9 15h6l2 4H7z',
+  surface: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 3v9m8-4.5L12 12m-8-4.5L12 12',
 } as const;
 
 export type IconName = keyof typeof PATHS;

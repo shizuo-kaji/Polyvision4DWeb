@@ -40,4 +40,16 @@ describe('surface display in share links', () => {
     await vi.runAllTimersAsync();
     expect(useStore.getState()).toMatchObject({ renderMode: 'surface', surfaceOpacity: 0.45 });
   });
+
+  it('round-trips slice, frame, projMode, isoContours, color, glow and cameraW settings in share links', async () => {
+    useStore.getState().set({ sliceMode: 'section', sliceFrame: 'shared', sliceAuto: true, projMode: 'stereo', isoContours: true, sliceWidth: 0.22, colorMode: 'hidden', glow: true, cameraW: 2.1 });
+    scene.setSlicePos(0.35);
+    const link = encodeShareState();
+    useStore.getState().set({ sliceMode: 'off', sliceFrame: 'perView', sliceAuto: false, projMode: 'ortho', isoContours: false, sliceWidth: 0.14, colorMode: 'original', glow: false, cameraW: 3 });
+    scene.setSlicePos(0);
+    expect(decodeShareState(link)).toBe(true);
+    await vi.runAllTimersAsync();
+    expect(useStore.getState()).toMatchObject({ sliceMode: 'section', sliceFrame: 'shared', sliceAuto: true, projMode: 'stereo', isoContours: true, sliceWidth: 0.22, colorMode: 'hidden', glow: true, cameraW: 2.1 });
+    expect(scene.slicePos).toBeCloseTo(0.35, 3);
+  });
 });

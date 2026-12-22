@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeMaterial, VIEW_AXIS_COLORS } from '../render/Renderer4D';
-import { multiply, toColumnMajor } from '../math/mat4';
-import { projectionInfo, projectionMatrices, rotation3D, rotationTowardHidden, leftMul, rightMul } from '../math/rotation4d';
+import { multiplyInto, toColumnMajor } from '../math/mat4';
+import { projectionInfo, projectionMatrices, rotation3D, rotationTowardHidden, sharedSliceNormal, leftMul, rightMul } from '../math/rotation4d';
 import { qconj } from '../math/quaternion';
 import { scene } from '../state/scene';
 import { useStore, visibleViews } from '../state/store';
@@ -9,6 +9,7 @@ import type { PointCloud4D } from '../geometry/cloud';
 import { XRInput } from './input';
 import { XRMenu } from './XRMenu';
 import { SurfaceView, surfaceGeometry, type SurfaceGeometry } from '../render/SurfaceView';
+import { SectionView, sectionGeometry, type SectionGeometry } from '../render/SectionView';
 
 /** Layout of the original VR scene, relative to the object (metres before scaling). */
 const DIAMOND: [number, number][] = [[-1, 0], [0, 0.5], [1, 0], [0, -0.5]];
@@ -46,8 +47,12 @@ export class XRStage {
   private labels: THREE.Sprite[] = [];
   private hands: Hand[] = [];
   private geometry: THREE.BufferGeometry | null = null;
+  private cloudCount = 0;
   private surfaceGeometry: SurfaceGeometry | null = null;
+  private sectionGeometry: SectionGeometry | null = null;
   private surfaces: SurfaceView[] = [];
+  private sections: SectionView[] = [];
+  private scratchPR = new Float64Array(16);
   private radius = 1;
   private basePointSize = 3;
   private labelSet = '';
@@ -83,6 +88,10 @@ export class XRStage {
       surface.scale.setScalar(OBJECT_SCALE);
       this.surfaces.push(surface);
       g.add(surface);
+      const section = new SectionView();
+      section.scale.setScalar(OBJECT_SCALE);
+      this.sections.push(section);
+      g.add(section);
       const box = new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(2.3 * OBJECT_SCALE, 2.3 * OBJECT_SCALE, 2.3 * OBJECT_SCALE)),
         new THREE.LineBasicMaterial({ color: 0x8aa0ff, transparent: true, opacity: 0.15 }),
@@ -157,10 +166,15 @@ export class XRStage {
   }
 
   setCloud(cloud: PointCloud4D | null, pointSize: number) {
+    this.cloudCount = cloud?.count ?? 0;
     this.surfaceGeometry?.faces.dispose();
     this.surfaceGeometry?.edges.dispose();
+    this.surfaceGeometry?.stereoEdges?.dispose();
+    this.sectionGeometry?.geometry.dispose();
     this.surfaceGeometry = cloud?.surface ? surfaceGeometry(cloud.surface) : null;
+    this.sectionGeometry = cloud?.surface ? sectionGeometry(cloud.surface) : null;
     this.surfaces.forEach((surface) => surface.setGeometry(this.surfaceGeometry));
+    this.sections.forEach((section) => section.setGeometry(this.sectionGeometry));
     this.basePointSize = pointSize;
     this.geometry?.dispose();
     this.geometry = null;
@@ -324,7 +338,14 @@ export class XRStage {
       }
       if (left) {
         if (input.projectionStep) st.set({ selected: (st.selected + input.projectionStep + 4) % 4 });
-        if (input.y && Math.abs(input.y) > Math.abs(input.x)) st.set({ zoom: THREE.MathUtils.clamp(st.zoom * Math.exp(-input.y * dt), 0.4, 2.2) });
+        if (input.y && Math.abs(input.y) > Math.abs(input.x)) {
+          if (h.squeezing && st.sliceMode !== 'off' && !lab) {
+            scene.setSlicePos(scene.slicePos - input.y * dt * 0.9);
+            st.set({ sliceAuto: false, slicePos: scene.slicePos });
+          } else {
+            st.set({ zoom: THREE.MathUtils.clamp(st.zoom * Math.exp(-input.y * dt), 0.4, 2.2) });
+          }
+        }
       } else {
         const d = Math.hypot(input.x, input.y);
         if (d > 0) {
@@ -364,14 +385,43 @@ export class XRStage {
     const Ps = projectionMatrices(st.projectionSet);
     const views = visibleViews(st.visibility, st.selected);
     const R = scene.rotation;
-    const surfaceSettings = { ...st, hiddenColor: st.colorMode === 'hidden' && st.mode !== 'lab' };
+    const lab = st.mode === 'lab';
+    const sliceMode = lab ? 'off' : st.sliceMode;
+    const sliceModeVal = sliceMode === 'section' ? 3 : sliceMode === 'clip' ? 2 : sliceMode === 'ghost' ? 1 : 0;
+    const projModeVal = st.projMode === 'stereo' ? 2 : st.projMode === 'persp' || st.perspective ? 1 : 0;
+    const moving = performance.now() - scene.lastInteractionTime < 180;
+    const stride = this.cloudCount > 200000 && moving ? 4 : 1;
+    const baseSurfaceSettings = {
+      perspective: st.perspective,
+      projMode: st.projMode,
+      cameraW: st.cameraW,
+      mirror: st.mirror,
+      hiddenColor: st.colorMode === 'hidden' && !lab,
+      fog: st.fog,
+      surfaceOpacity: st.surfaceOpacity,
+      sliceMode,
+      slicePos: scene.slicePos,
+      sliceWidth: st.sliceWidth,
+      isoContours: st.isoContours && !lab,
+    };
     for (let v = 0; v < 4; v++) {
       const visible = views.includes(v) && !!this.geometry;
       const p = this.points[v];
-      const mode = st.mode === 'lab' ? 'points' : st.renderMode;
+      const mode = lab ? 'points' : st.renderMode;
+      const sliceNormal: [number, number, number, number] = st.sliceFrame === 'shared'
+        ? sharedSliceNormal(st.projectionSet, st.selected, v)
+        : [0, 0, 0, 1];
+      multiplyInto(this.scratchPR, Ps[v], R);
       p.visible = visible && (mode === 'points' || !this.surfaceGeometry);
-      this.surfaces[v].update(multiply(Ps[v], R), this.radius, surfaceSettings, mode, 0.9, 0.4);
+      this.surfaces[v].update(this.scratchPR, this.radius, { ...baseSurfaceSettings, sliceNormal }, mode, 0.9, 0.4);
       this.surfaces[v].visible &&= visible;
+      this.sections[v].update(this.scratchPR, this.radius, visible && sliceMode === 'section' && !!this.sectionGeometry, {
+        projMode: st.projMode,
+        cameraW: st.cameraW,
+        mirror: st.mirror,
+        slicePos: scene.slicePos,
+        sliceNormal,
+      });
       this.frames[v].visible = views.includes(v);
       this.labels[v].visible = views.includes(v) && st.showLabels;
       const fm = this.frames[v].material as THREE.LineBasicMaterial;
@@ -380,17 +430,23 @@ export class XRStage {
       if (!p.visible) continue;
       const m = p.material as THREE.RawShaderMaterial;
       const u = m.uniforms;
-      (u.uRot.value as THREE.Matrix4).fromArray(toColumnMajor(multiply(Ps[v], R)));
+      (u.uRot.value as THREE.Matrix4).fromArray(toColumnMajor(this.scratchPR));
       u.uScale.value = 1 / this.radius;
       u.uMirror.value = st.mirror ? -1 : 1;
-      u.uPersp.value = st.perspective ? 1 : 0;
-      u.uCamW.value = st.cameraW;
+      u.uPersp.value = projModeVal === 1 ? 1 : 0;
+      u.uProjMode.value = projModeVal;
+      u.uCamW.value = Math.max(1.15, st.cameraW);
       u.uSize.value = this.basePointSize * st.pointScale;
       u.uViewH.value = 1400;
       u.uSizeRef.value = OBJECT_SCALE / 1.1;
-      u.uHidden.value = st.colorMode === 'hidden' ? 1 : 0;
+      u.uHidden.value = st.colorMode === 'hidden' && !lab ? 1 : 0;
       (u.uDepth.value as THREE.Vector2).set(0.9, 0.4);
       u.uFog.value = st.fog;
+      u.uSliceMode.value = sliceModeVal;
+      u.uSlicePos.value = scene.slicePos;
+      u.uSliceHalf.value = Math.max(0.02, st.sliceWidth);
+      (u.uSliceNormal.value as THREE.Vector4).set(...sliceNormal);
+      u.uStride.value = stride;
       if ((u.uGlow.value > 0.5) !== st.glow) {
         u.uGlow.value = st.glow ? 1 : 0;
         m.transparent = st.glow;
@@ -412,8 +468,11 @@ export class XRStage {
 
   dispose() {
     this.surfaces.forEach((surface) => { surface.removeFromParent(); surface.dispose(); });
+    this.sections.forEach((section) => { section.removeFromParent(); section.dispose(); });
     this.surfaceGeometry?.faces.dispose();
     this.surfaceGeometry?.edges.dispose();
+    this.surfaceGeometry?.stereoEdges?.dispose();
+    this.sectionGeometry?.geometry.dispose();
     this.scene.remove(this.menu.root);
     this.menu.dispose();
     const geometries = new Set<THREE.BufferGeometry>();

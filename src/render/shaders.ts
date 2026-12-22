@@ -4,6 +4,7 @@
  *  d = uRot · (uScale · p)        uRot = P_view · R  (projection permutation × object rotation)
  *  orthographic: draw d.xyz       (the 4th display coordinate is dropped)
  *  perspective : draw d.xyz · c / (c − d.w)   (4D eye at distance c on the hidden axis)
+ *  stereographic: conformal map from S³ pole (0,0,0,1) onto ℝ³
  */
 export const TURBO_COLOR = /* glsl */ `
 // Turbo colour map (Mikhailov 2019, polynomial fit): the hidden coordinate as colour, −1 → blue … +1 → red
@@ -21,6 +22,29 @@ vec3 turbo(float x) {
 }
 `;
 
+/** Shared 4D→3D projection helper for GLSL3 vertex shaders. */
+export const PROJECT_4D = /* glsl */ `
+bool project4D(vec4 d, float uProjMode, float uCamW, out vec3 q, out float k) {
+  q = d.xyz;
+  k = 1.0;
+  if (uProjMode > 1.5) {
+    // Stereographic projection from the +w pole on S³
+    float r = max(length(d), 1e-4);
+    vec4 sn = d / r;
+    float den = 1.0 - sn.w;
+    if (den < 0.08) return false;
+    k = 0.55 / den;
+    q = sn.xyz * k * r;
+  } else if (uProjMode > 0.5) {
+    float den = uCamW - d.w;
+    if (den < 0.08) return false;
+    k = uCamW / den;
+    q *= k;
+  }
+  return true;
+}
+`;
+
 export const POINTS_VERTEX = /* glsl */ `
 precision highp float;
 
@@ -33,6 +57,7 @@ uniform mat4 uRot;
 uniform float uScale;
 uniform float uMirror;
 uniform float uPersp;
+uniform float uProjMode;
 uniform float uCamW;
 uniform float uSize;
 uniform float uViewH;
@@ -40,39 +65,70 @@ uniform float uSizeRef;
 uniform float uHidden;
 uniform vec2 uDepth;
 uniform float uFog;
+uniform float uSliceMode;
+uniform float uSlicePos;
+uniform float uSliceHalf;
+uniform vec4 uSliceNormal;
+uniform float uStride;
 
 out vec3 vColor;
 out float vAlpha;
 
 ${TURBO_COLOR}
+${PROJECT_4D}
 
 void main() {
+  if (uStride > 1.5 && mod(float(gl_VertexID), uStride) >= 1.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    vColor = vec3(0.0);
+    vAlpha = 0.0;
+    return;
+  }
   vec4 p = position;
   p.w *= uMirror;
   vec4 d = uRot * (p * uScale);
-  vec3 q = d.xyz;
-  float k = 1.0;
-  if (uPersp > 0.5) {
-    float den = uCamW - d.w;
-    if (den < 0.08) {
-      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      gl_PointSize = 0.0;
-      vColor = vec3(0.0);
-      vAlpha = 0.0;
-      return;
-    }
-    k = uCamW / den;
-    q *= k;
+  vec3 q;
+  float k;
+  float pMode = max(uProjMode, uPersp);
+  if (!project4D(d, pMode, uCamW, q, k)) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    vColor = vec3(0.0);
+    vAlpha = 0.0;
+    return;
   }
+
+  float sd = abs(dot(d, uSliceNormal) - uSlicePos);
+  if (uSliceMode > 1.5 && uSliceMode < 2.5 && sd > uSliceHalf) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    vColor = vec3(0.0);
+    vAlpha = 0.0;
+    return;
+  }
+  float band = 1.0 - smoothstep(uSliceHalf * 0.45, uSliceHalf, sd);
+  bool isGhost = (uSliceMode > 0.5 && uSliceMode < 1.5) || uSliceMode > 2.5;
+  float sizeBoost = (uSliceMode > 1.5 && uSliceMode < 2.5) ? 1.18 : (isGhost ? mix(0.72, 1.35, band) : 1.0);
+
   vec4 mv = modelViewMatrix * vec4(q, 1.0);
   gl_Position = projectionMatrix * mv;
+  if (isGhost) {
+    // Push out-of-band ghost points back slightly so the active slice always wins depth.
+    gl_Position.z += (1.0 - band) * 0.05 * gl_Position.w;
+  }
 
   float ws = length(modelViewMatrix[0].xyz);
   float dist = max(-mv.z, 0.01);
   float screen = projectionMatrix[1][1] * ws / dist / uSizeRef;
-  gl_PointSize = clamp(uSize * uViewH / 900.0 * screen * sqrt(k), 1.0, 64.0);
+  gl_PointSize = clamp(uSize * uViewH / 900.0 * screen * sqrt(max(k, 0.05)) * sizeBoost, 1.0, 64.0);
 
   vec3 c = uHidden > 0.5 ? turbo(0.1 + 0.8 * (clamp(d.w, -1.0, 1.0) * 0.5 + 0.5)) : color;
+  if (isGhost) {
+    c = mix(c * 0.22, mix(c, vec3(1.0, 0.95, 0.82), band * 0.42), band);
+  } else if (uSliceMode > 1.5 && uSliceMode < 2.5) {
+    c = mix(c, vec3(1.0, 0.96, 0.86), band * 0.25);
+  }
   float t = clamp((dist - uDepth.x) / max(uDepth.y, 1e-3), 0.0, 1.0);
   vColor = c * (1.0 - uFog * 0.8 * t);
   vAlpha = 1.0;

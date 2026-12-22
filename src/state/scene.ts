@@ -1,5 +1,5 @@
 import { identity, multiply, clone, type Mat4 } from '../math/mat4';
-import { bivector, expm, inFrame, orthonormalize, projectionMatrices, rotation3D, rotationTowardHidden, leftMul, rightMul, randomSO4 } from '../math/rotation4d';
+import { bivector, expm, inFrame, orthonormalize, projectionMatrices, rotation3D, rotationTowardHidden, leftMul, rightMul, randomSO4, slerpSO4 } from '../math/rotation4d';
 import { qfromAxisAngle, qconj } from '../math/quaternion';
 import { createRng } from '../math/random';
 import type { PointCloud4D } from '../geometry/cloud';
@@ -34,7 +34,14 @@ class SceneState {
   inertia: Inertia | null = null;
   /** Rotations are ignored while false (e.g. between lab trials). */
   manipulatable = true;
+  /** Live hyperplane slice position along the hidden axis (updated at 60fps when auto-sweeping). */
+  slicePos = 0;
+  private slicePhase = 0;
+  /** Timestamp (ms) of the last rotation or slice change for progressive LOD. */
+  lastInteractionTime = 0;
+  private transition: { from: Mat4; to: Mat4; elapsed: number; duration: number } | null = null;
   private listeners = new Set<Listener>();
+  private sliceListeners = new Set<Listener>();
   private cloudListeners = new Set<Listener>();
 
   setCloud(cloud: PointCloud4D | null) {
@@ -53,14 +60,39 @@ class SceneState {
     return () => this.listeners.delete(l);
   }
 
+  onSlice(l: Listener): () => void {
+    this.sliceListeners.add(l);
+    return () => this.sliceListeners.delete(l);
+  }
+
   private changed() {
+    this.lastInteractionTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.listeners.forEach((l) => l());
   }
 
   setRotation(R: Mat4) {
     this.rotation = clone(R);
     this.inertia = null;
+    this.transition = null;
     this.changed();
+  }
+
+  /** Smoothly interpolate along the shortest SO(4) geodesic to `target`. */
+  animateTo(target: Mat4, duration = 0.65) {
+    if (duration <= 0) {
+      this.setRotation(target);
+      return;
+    }
+    this.inertia = null;
+    this.transition = { from: clone(this.rotation), to: clone(target), elapsed: 0, duration };
+  }
+
+  setSlicePos(v: number) {
+    const clamped = Math.max(-1, Math.min(1, v));
+    this.slicePos = clamped;
+    this.slicePhase = Math.asin(Math.max(-1, Math.min(1, clamped / 0.95)));
+    this.lastInteractionTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.sliceListeners.forEach((l) => l());
   }
 
   reset() {
@@ -88,6 +120,7 @@ class SceneState {
   /** Apply a rotation A given in the display frame of projection `view`: R ← Pᵀ A P · R (as in the original). */
   applyInView(A: Mat4, view: number) {
     if (!this.manipulatable) return;
+    this.transition = null;
     const P = projectionMatrices(useStore.getState().projectionSet)[view];
     this.rotation = orthonormalize(multiply(inFrame(P, A), this.rotation));
     this.changed();
@@ -107,10 +140,24 @@ class SceneState {
     this.inertia = null;
   }
 
-  /** Advance spin and inertia by dt seconds. */
+  /** Advance slice sweep, geodesic transition, spin and inertia by dt seconds. */
   tick(dt: number) {
     const s = useStore.getState();
+    if (s.sliceMode !== 'off' && s.sliceAuto && s.mode === 'explore') {
+      this.slicePhase += dt * s.sliceSpeed * 1.4;
+      this.slicePos = Math.sin(this.slicePhase) * 0.95;
+      this.lastInteractionTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
     if (!this.manipulatable) return;
+    if (this.transition) {
+      this.transition.elapsed += dt;
+      const u = Math.min(1, this.transition.elapsed / this.transition.duration);
+      const e = u < 0.5 ? 4 * u * u * u : 1 - ((-2 * u + 2) ** 3) / 2;
+      this.rotation = slerpSO4(this.transition.from, this.transition.to, e);
+      if (u >= 1) this.transition = null;
+      this.changed();
+      return;
+    }
     let R = this.rotation;
     let moved = false;
     if (s.spinning && s.mode === 'explore') {

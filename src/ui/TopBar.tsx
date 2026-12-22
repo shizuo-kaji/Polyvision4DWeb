@@ -8,6 +8,7 @@ import { scene } from '../state/scene';
 import { useT } from '../i18n';
 import { IconButton, Segmented } from './controls';
 import { Icon, Logo } from './icons';
+import { applyDemo } from '../demos/demos';
 
 export function TopBar() {
   const t = useT();
@@ -16,6 +17,8 @@ export function TopBar() {
   const lang = useStore((s) => s.lang);
   const libraryOpen = useStore((s) => s.libraryOpen);
   const inspectorOpen = useStore((s) => s.inspectorOpen);
+  const demoOpen = useStore((s) => s.demoOpen);
+  const demoIndex = useStore((s) => s.demoIndex);
   const [vr, setVr] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -76,6 +79,15 @@ export function TopBar() {
         ]}
       />
       <div className="actions">
+        {mode === 'explore' && (
+          <button
+            className={`btn demo-trigger ${demoOpen ? 'active' : ''}`}
+            onClick={() => (demoOpen ? set({ demoOpen: false }) : applyDemo(demoIndex))}
+            title={t('Guided 4D demos (O)', '4次元ガイドデモ (O)')}
+          >
+            <Icon name="sparkle" size={15} /> {t('Demos', 'デモ')}
+          </button>
+        )}
         {mode === 'explore' && <IconButton icon="link" label={t('Copy share link', '共有リンクをコピー')} onClick={share} />}
         <IconButton icon="camera" label={t('Save screenshot', 'スクリーンショット')} kbd="K" onClick={() => engineRef.current?.screenshot()} />
         {vr && (

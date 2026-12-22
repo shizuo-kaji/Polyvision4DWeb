@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { apply, determinant, identity, multiply, transpose, sqrDiff, type Mat4 } from './mat4';
+import { apply, determinant, dot4, identity, multiply, multiplyInto, transpose, sqrDiff, type Mat4 } from './mat4';
 import {
-  alignmentDistance, bivector, coordinatePlaneRotation, expm, inFrame, isoclinic, isoclinicDecomposition, isRotation,
+  alignmentDistance, bivector, bivectorPlanes, coordinatePlaneRotation, diagonalOrientation, expm, inFrame, isoclinic, isoclinicDecomposition, isRotation,
   orthonormalize, planeRotation, projectionInfo, projectionMatrices, randomSO3, randomSO4, rotation3D, rotationAngles,
-  rotationBetween, rotationTowardHidden,
+  rotationBetween, rotationTowardHidden, sharedSliceNormal, slerpSO4,
 } from './rotation4d';
 import { qfromAxisAngle, qmul, qconj, qfromMat3 } from './quaternion';
 import { createRng } from './random';
@@ -132,5 +132,54 @@ describe('spin and utilities', () => {
     const R = randomSO3(createRng(5));
     const v = apply(R, [0, 0, 0, 1]);
     expect(v[3]).toBeCloseTo(1);
+  });
+  it('slerpSO4 interpolates smoothly along SO(4)', () => {
+    const rng = createRng(99);
+    const A = randomSO4(rng);
+    const B = randomSO4(rng);
+    close(slerpSO4(A, B, 0), A, 1e-10);
+    close(slerpSO4(A, B, 1), B, 1e-10);
+    const mid = slerpSO4(A, B, 0.5);
+    expect(isRotation(mid, 1e-7)).toBe(true);
+    expect(slerpSO4(identity(), identity(), 0.5)).toEqual(identity());
+  });
+  it('slerpSO4 handles antipodal/180-degree rotations without NaN', () => {
+    const A = identity();
+    const B = coordinatePlaneRotation(0, 1, Math.PI);
+    const mid = slerpSO4(A, B, 0.5);
+    expect(isRotation(mid, 1e-7)).toBe(true);
+    for (const x of mid) expect(Number.isFinite(x)).toBe(true);
+  });
+  it('diagonalOrientation aligns (1,1,1,1)/2 with the w axis', () => {
+    const R = diagonalOrientation();
+    expect(isRotation(R, 1e-9)).toBe(true);
+    const v = apply(R, [0.5, 0.5, 0.5, 0.5]);
+    expect(v[0]).toBeCloseTo(0);
+    expect(v[1]).toBeCloseTo(0);
+    expect(v[2]).toBeCloseTo(0);
+    expect(v[3]).toBeCloseTo(1);
+  });
+  it('reports hiddenSign and sharedSliceNormal accurately', () => {
+    expect([0, 1, 2, 3].map((i) => projectionInfo('cyclic', i).hiddenSign)).toEqual([1, -1, 1, -1]);
+    expect(sharedSliceNormal('cyclic', 0, 0)).toEqual([0, 0, 0, 1]);
+    // In view 1 (y, z, w | -x), the hidden axis of view 0 (+w) sits at display index 2 (+z)!
+    expect(sharedSliceNormal('cyclic', 0, 1)).toEqual([0, 0, 1, 0]);
+    const out = new Float64Array(16);
+    const A = randomSO4(createRng(12));
+    const B = randomSO4(createRng(13));
+    multiplyInto(out, A, B);
+    close(out, multiply(A, B), 1e-18);
+  });
+  it('extracts exact orthogonal invariant planes of a bivector', () => {
+    const simple = bivectorPlanes([0, 0, 1.5, 0, 0, 0])!;
+    expect(simple.w1).toBeCloseTo(1.5);
+    expect(simple.w2).toBeCloseTo(0);
+    expect(Math.abs(dot4(simple.u1, simple.v1))).toBeLessThan(1e-9);
+    expect(Math.abs(dot4(simple.u1, simple.u2))).toBeLessThan(1e-9);
+    const dbl = bivectorPlanes([1.2, 0.3, 0.5, -0.4, 0.2, 0.8])!;
+    expect(dbl.w1).toBeGreaterThanOrEqual(dbl.w2);
+    expect(Math.abs(dot4(dbl.u1, dbl.u2))).toBeLessThan(1e-8);
+    expect(Math.abs(dot4(dbl.v1, dbl.v2))).toBeLessThan(1e-8);
+    expect(bivectorPlanes([0, 0, 0, 0, 0, 0])).toBeNull();
   });
 });

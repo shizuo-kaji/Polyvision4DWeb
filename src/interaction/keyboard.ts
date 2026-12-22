@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { scene, type Gesture } from '../state/scene';
-import { useStore, type Layout, type ManipMode } from '../state/store';
+import { useStore, type Layout, type ManipMode, type ProjMode, type RenderMode, type SliceMode } from '../state/store';
+import { applyDemo } from '../demos/demos';
+import { findObject } from '../geometry/catalog';
+import { identity } from '../math/mat4';
 import type { Renderer4D } from '../render/Renderer4D';
 
 /** Rotation speed for held keys (rad/s), as `keyInputVelocity` in the original. */
@@ -92,9 +95,14 @@ export class KeyboardController {
       case 'KeyP':
         if (!lab) st.set({ spinning: !st.spinning });
         break;
-      case 'KeyV':
-        st.set({ perspective: !st.perspective });
+      case 'KeyV': {
+        if (lab) st.set({ perspective: !st.perspective });
+        else {
+          const order: ProjMode[] = ['ortho', 'persp', 'stereo'];
+          st.set({ projMode: order[(order.indexOf(st.projMode) + 1) % order.length] });
+        }
         break;
+      }
       case 'KeyL':
         st.set({ layout: LAYOUTS[(LAYOUTS.indexOf(st.layout) + 1) % LAYOUTS.length] });
         break;
@@ -107,9 +115,27 @@ export class KeyboardController {
       case 'Digit0':
       case 'Backspace':
         if (!lab) {
-          scene.reset();
+          scene.animateTo(identity(), 0.55);
           this.renderer.orbit = { yaw: 0.55, pitch: 0.32 };
           st.set({ zoom: 1 });
+        }
+        break;
+      case 'KeyX':
+        if (!lab) {
+          const order: SliceMode[] = ['off', 'ghost', 'clip', 'section'];
+          st.set({ sliceMode: order[(order.indexOf(st.sliceMode) + 1) % order.length] });
+        }
+        break;
+      case 'KeyB':
+        if (!lab && !st.customName && findObject(st.objectId)?.surface) {
+          const order: RenderMode[] = ['points', 'surfaceEdges', 'surface'];
+          st.set({ renderMode: order[(order.indexOf(st.renderMode) + 1) % order.length] });
+        }
+        break;
+      case 'KeyO':
+        if (!lab) {
+          if (st.demoOpen) st.set({ demoOpen: false });
+          else applyDemo(st.demoIndex);
         }
         break;
       case 'KeyG':

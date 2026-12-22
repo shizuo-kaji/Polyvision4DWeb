@@ -60,6 +60,11 @@ export function multiply(a: Mat4, b: Mat4, out: Mat4 = new Float64Array(16)): Ma
   return out;
 }
 
+/** Zero-allocation matrix multiply: out = a · b (safe when out aliases a or b). */
+export function multiplyInto(out: Mat4, a: Mat4, b: Mat4): Mat4 {
+  return multiply(a, b, out);
+}
+
 /** Product of several matrices, left to right. */
 export function mul(...ms: Mat4[]): Mat4 {
   let acc = identity();

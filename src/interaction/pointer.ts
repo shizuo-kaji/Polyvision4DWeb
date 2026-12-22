@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type { Renderer4D, ViewRect } from '../render/Renderer4D';
+import type { Renderer4D, GaugeRect, ViewRect } from '../render/Renderer4D';
 import { scene, type Gesture } from '../state/scene';
 import { useStore } from '../state/store';
 import { rotationBetween } from '../math/rotation4d';
 
-type DragKind = 'manip' | 'orbit' | 'handle';
+type DragKind = 'manip' | 'orbit' | 'handle' | 'gauge';
 
 interface Drag {
   kind: DragKind;
@@ -15,6 +15,7 @@ interface Drag {
   moved: number;
   gesture: Gesture | null;
   handle: { view: number; axis: number } | null;
+  gauge: GaugeRect | null;
   samples: { t: number; angle: number }[];
 }
 
@@ -29,8 +30,10 @@ interface Drag {
 export class PointerController {
   private drag: Drag | null = null;
   private touches = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; cx: number; cy: number } | null = null;
+  private pinch: { dist: number; cx: number; cy: number; angle: number } | null = null;
+  private lastPickTime = 0;
   hover: { view: number; axis: number } | null = null;
+  hoverPoint: [number, number, number, number] | null = null;
 
   constructor(private el: HTMLElement, private renderer: Renderer4D) {
     el.addEventListener('pointerdown', this.onDown);
@@ -88,13 +91,25 @@ export class PointerController {
     const orbit = e.button === 2 || e.button === 1 || e.altKey || e.metaKey;
     let kind: DragKind = orbit ? 'orbit' : 'manip';
     let handle: Drag['handle'] = null;
+    let gauge: GaugeRect | null = null;
+    if (!orbit && st.mode !== 'lab' && st.sliceMode !== 'off') {
+      gauge = this.renderer.pickGauge(x, y);
+      if (gauge) {
+        kind = 'gauge';
+        const norm = 1 - 2 * Math.max(0, Math.min(1, (y - gauge.y) / gauge.h));
+        scene.setSlicePos(norm);
+        st.set({ slicePos: norm, sliceAuto: false });
+        if (st.visibility === 'all' && gauge.view !== st.selected && st.sliceFrame === 'shared') st.set({ selected: gauge.view });
+      }
+    }
     if (kind === 'manip' && st.manip === 'pvp' && st.mode !== 'lab') {
       handle = this.renderer.pickHandle(x, y);
       if (handle) kind = 'handle';
     }
-    if (kind !== 'orbit' && st.visibility === 'all' && rect.view !== st.selected && st.layout !== 'diamond') st.set({ selected: rect.view });
-    if (kind !== 'orbit' && st.layout === 'diamond' && st.visibility === 'all') st.set({ selected: rect.view });
-    this.drag = { kind, pointerId: e.pointerId, rect, x, y, moved: 0, gesture: null, handle, samples: [] };
+    if (kind !== 'orbit' && kind !== 'gauge' && st.visibility === 'all' && rect.view !== st.selected && st.layout !== 'diamond') st.set({ selected: rect.view });
+    if (kind !== 'orbit' && kind !== 'gauge' && st.layout === 'diamond' && st.visibility === 'all') st.set({ selected: rect.view });
+    this.hoverPoint = null;
+    this.drag = { kind, pointerId: e.pointerId, rect, x, y, moved: 0, gesture: null, handle, gauge, samples: [] };
     this.el.dataset.dragging = kind;
   };
 
@@ -130,17 +145,40 @@ export class PointerController {
     }
     const d = this.drag;
     if (!d) {
-      if (useStore.getState().manip === 'pvp' && e.pointerType !== 'touch') {
-        const h = this.renderer.pickHandle(x, y);
-        if ((h?.view ?? -1) !== (this.hover?.view ?? -1) || (h?.axis ?? -1) !== (this.hover?.axis ?? -1)) this.hover = h;
-        this.el.style.cursor = h ? 'grab' : '';
-      } else if (this.hover) {
-        this.hover = null;
-        this.el.style.cursor = '';
+      if (e.pointerType !== 'touch') {
+        const st = useStore.getState();
+        if (st.mode !== 'lab' && st.sliceMode !== 'off' && this.renderer.pickGauge(x, y)) {
+          this.el.style.cursor = 'ns-resize';
+          this.hoverPoint = null;
+          return;
+        }
+        if (st.manip === 'pvp') {
+          const h = this.renderer.pickHandle(x, y);
+          if ((h?.view ?? -1) !== (this.hover?.view ?? -1) || (h?.axis ?? -1) !== (this.hover?.axis ?? -1)) this.hover = h;
+          this.el.style.cursor = h ? 'grab' : '';
+          this.hoverPoint = null;
+        } else {
+          if (this.hover) {
+            this.hover = null;
+            this.el.style.cursor = '';
+          }
+          const now = performance.now();
+          if (st.mode === 'explore' && now - this.lastPickTime > 33) {
+            this.lastPickTime = now;
+            this.hoverPoint = this.renderer.pickCloudPoint(x, y);
+          }
+          this.el.style.cursor = '';
+        }
       }
       return;
     }
     if (e.pointerId !== d.pointerId) return;
+    if (d.kind === 'gauge' && d.gauge) {
+      const norm = 1 - 2 * Math.max(0, Math.min(1, (y - d.gauge.y) / d.gauge.h));
+      scene.setSlicePos(norm);
+      useStore.getState().set({ slicePos: norm, sliceAuto: false });
+      return;
+    }
     const dx = x - d.x;
     const dy = y - d.y;
     d.x = x;
@@ -225,7 +263,12 @@ export class PointerController {
 
   private startPinch() {
     const [a, b] = [...this.touches.values()];
-    this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+    this.pinch = {
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+      cx: (a.x + b.x) / 2,
+      cy: (a.y + b.y) / 2,
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+    };
   }
 
   private updatePinch() {
@@ -235,11 +278,19 @@ export class PointerController {
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const cx = (a.x + b.x) / 2;
     const cy = (a.y + b.y) / 2;
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    let da = angle - p.angle;
+    if (da > Math.PI) da -= Math.PI * 2;
+    if (da < -Math.PI) da += Math.PI * 2;
     const st = useStore.getState();
     if (p.dist > 0) st.set({ zoom: Math.max(0.35, Math.min(5, st.zoom * (dist / p.dist))) });
+    if (Math.abs(da) > 0.002 && st.mode === 'explore') {
+      const { back } = this.renderer.basis();
+      scene.applyGesture({ kind: 'rotate4d', dir: [back.x, back.y, back.z] }, da * 0.9, st.selected);
+    }
     const o = this.renderer.orbit;
     o.yaw -= (cx - p.cx) * 0.008;
     o.pitch = Math.max(-1.45, Math.min(1.45, o.pitch + (cy - p.cy) * 0.008));
-    this.pinch = { dist, cx, cy };
+    this.pinch = { dist, cx, cy, angle };
   }
 }

@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { CATALOG, findObject } from '../geometry/catalog';
+import { DEMO_SCENES, applyDemo } from '../demos/demos';
 import { translate } from '../i18n';
 import { projectionInfo } from '../math/rotation4d';
 import { loadObject, updateParam } from '../state/loader';
 import { scene } from '../state/scene';
-import { useStore } from '../state/store';
+import { useStore, type ProjMode, type SliceMode } from '../state/store';
 
 const WIDTH = 1024;
 const HEIGHT = 1152;
-type Tab = 'explore' | 'objects' | 'view' | 'surface' | 'help';
+type Tab = 'explore' | 'demos' | 'objects' | 'view' | 'surface' | 'help';
 interface Button {
   id: string;
   x: number;
@@ -30,6 +31,8 @@ export class XRMenu {
   private open = true;
   private tab: Tab = 'explore';
   private objectPage = 0;
+  private surfacePage = 0;
+  private demoPage = 0;
   private paramPage = 0;
   private buttons: Button[] = [];
   private hover = new Set<string>();
@@ -123,9 +126,17 @@ export class XRMenu {
     this.text('POLYVISION', 40, 54, 34, '#f2f5ff');
     this.button('lang', st.lang === 'ja' ? 'English' : '日本語', 670, 25, 160, () => st.set({ lang: st.lang === 'ja' ? 'en' : 'ja' }), false, false, 56);
     this.button('close', t('Hide', '閉じる'), 846, 25, 138, () => this.toggle(), false, false, 56);
-    const tabs: [Tab, string][] = [['explore', t('Explore', '操作')], ['objects', t('Objects', '物体')], ['view', t('View', '表示')], ['surface', t('Surface', '面')], ['help', t('Controls', '操作説明')]];
-    tabs.forEach(([id, label], i) => this.button(`tab-${id}`, label, 40 + i * 192, 106, 176, () => { this.tab = id; }, this.tab === id));
+    const tabs: [Tab, string][] = [
+      ['explore', t('Explore', '操作')],
+      ['demos', t('Demos', 'デモ')],
+      ['objects', t('Objects', '物体')],
+      ['view', t('View', '表示')],
+      ['surface', t('Surface', '面')],
+      ['help', t('Help', '説明')],
+    ];
+    tabs.forEach(([id, label], i) => this.button(`tab-${id}`, label, 40 + i * 158, 106, 150, () => { this.tab = id; }, this.tab === id));
     if (this.tab === 'explore') this.drawExplore();
+    if (this.tab === 'demos') this.drawDemos();
     if (this.tab === 'objects') this.drawObjects();
     if (this.tab === 'view') this.drawView();
     if (this.tab === 'surface') this.drawSurface();
@@ -250,30 +261,75 @@ export class XRMenu {
     const options = [['all', t('All four', '4つすべて')], ['selected', t('Active', '選択中のみ')], ['others', t('Others', '選択以外')]] as const;
     options.forEach(([visibility, label], i) => this.button(`visible-${visibility}`, label, 40 + i * 320, 256, 304, () => st.set({ visibility }), st.visibility === visibility, lab));
     this.button('coordinates', st.projectionSet === 'cyclic' ? 'XYZ · YZW · ZWX · WXY' : 'XYZ · WYZ · XWZ · XYW', 40, 350, 944, () => st.set({ projectionSet: st.projectionSet === 'cyclic' ? 'substitution' : 'cyclic' }), false, lab);
-    this.button('perspective', t('4D perspective', '4次元透視投影'), 40, 444, 460, () => st.set({ perspective: !st.perspective }), st.perspective);
+    const projModes: ProjMode[] = ['ortho', 'persp', 'stereo'];
+    const projLabel = st.projMode === 'stereo' ? t('S³ Stereo', '立体射影') : st.projMode === 'persp' ? t('4D Persp', '4D透視') : t('Ortho', '平行');
+    this.button('perspective', `${t('Projection', '投影')}: ${projLabel}`, 40, 444, 460, () => {
+      const next = lab ? (st.projMode === 'persp' ? 'ortho' : 'persp') : projModes[(projModes.indexOf(st.projMode) + 1) % projModes.length];
+      st.set({ projMode: next });
+    }, st.projMode !== 'ortho');
     this.button('mirror', t('Mirror image', '鏡像'), 524, 444, 460, () => st.set({ mirror: !st.mirror }), st.mirror, lab);
     this.button('color', t('Hidden-axis colour', '隠れた座標で色付け'), 40, 538, 460, () => st.set({ colorMode: st.colorMode === 'hidden' ? 'original' : 'hidden' }), st.colorMode === 'hidden', lab);
-    if (!surface) this.button('glow', t('Glow', 'グロー'), 524, 538, 460, () => st.set({ glow: !st.glow }), st.glow);
+    if (surface) this.button('iso', t('w-Contours', 'w 等高線'), 524, 538, 460, () => st.set({ isoContours: !st.isoContours }), st.isoContours, lab);
+    else this.button('glow', t('Glow', 'グロー'), 524, 538, 460, () => st.set({ glow: !st.glow }), st.glow);
     if (surface) this.adjust('opacity', t('Surface opacity', '面の不透明度'), `${Math.round(st.surfaceOpacity * 100)}%`, 642, (sign) => st.set({ surfaceOpacity: Number(THREE.MathUtils.clamp(st.surfaceOpacity + sign * 0.1, 0.1, 1).toFixed(2)) }));
     else this.adjust('points', t('Point size', '点の大きさ'), `${st.pointScale.toFixed(2)}×`, 642, (sign) => st.set({ pointScale: THREE.MathUtils.clamp(st.pointScale * 1.2 ** sign, 0.25, 6) }));
     this.adjust('fog', t('Depth fog', '奥行きのフォグ'), st.fog.toFixed(1), 746, (sign) => st.set({ fog: THREE.MathUtils.clamp(st.fog + sign * 0.1, 0, 1) }));
     this.adjust('eye', t('4D eye distance', '4次元視点の距離'), st.cameraW.toFixed(1), 850, (sign) => st.set({ cameraW: THREE.MathUtils.clamp(st.cameraW + sign * 0.2, 1.4, 8) }), !st.perspective);
   }
 
+  private drawDemos() {
+    const st = useStore.getState();
+    const t = translate(st.lang);
+    const lab = st.mode === 'lab';
+    const perPage = 4;
+    const pages = Math.ceil(DEMO_SCENES.length / perPage);
+    this.text(t('Guided 4D demos', '4次元ガイドデモ'), 40, 220, 32, '#eef3ff');
+    DEMO_SCENES.slice(this.demoPage * perPage, this.demoPage * perPage + perPage).forEach((d, i) => {
+      const idx = this.demoPage * perPage + i;
+      this.button(`demo-${d.id}`, `${idx + 1}. ${d.title[st.lang]}`, 40, 276 + i * 90, 944, () => applyDemo(idx), st.demoOpen && st.demoIndex === idx, lab);
+    });
+    this.button('demos-prev', '←', 40, 650, 160, () => { this.demoPage = Math.max(0, this.demoPage - 1); }, false, this.demoPage === 0);
+    this.text(`${this.demoPage + 1} / ${pages}`, 440, 684);
+    this.button('demos-next', '→', 824, 650, 160, () => { this.demoPage = Math.min(pages - 1, this.demoPage + 1); }, false, this.demoPage >= pages - 1);
+    const cur = DEMO_SCENES[st.demoIndex] ?? DEMO_SCENES[0];
+    this.text(cur.story[st.lang], 40, 770, 24, '#cbd6ec', 944);
+    this.button('demo-step-prev', t('← Prev demo', '← 前のデモ'), 40, 880, 460, () => applyDemo(st.demoIndex - 1), false, lab);
+    this.button('demo-step-next', t('Next demo →', '次のデモ →'), 524, 880, 460, () => applyDemo(st.demoIndex + 1), false, lab);
+  }
+
   private drawSurface() {
     const st = useStore.getState();
     const t = translate(st.lang);
-    const available = st.mode !== 'lab' && !st.customName && !!findObject(st.objectId)?.surface;
-    this.text(t('Surface rendering', '面の表示'), 40, 220, 32, '#eef3ff');
+    const lab = st.mode === 'lab';
+    const available = !lab && !st.customName && !!findObject(st.objectId)?.surface;
+    this.text(t('Surface & 4D Slice', '面表示と4次元断面'), 40, 214, 30, '#eef3ff');
     const modes = [['points', t('Points', '点群')], ['surface', t('Surface', '面')], ['surfaceEdges', t('Surface + edges', '面＋辺')]] as const;
-    modes.forEach(([renderMode, label], i) => this.button('render-' + renderMode, label, 40 + i * 320, 278, 304, () => st.set({ renderMode }), (available ? st.renderMode : 'points') === renderMode, st.mode === 'lab' || (renderMode !== 'points' && !available)));
-    this.adjust('opacity', t('Surface opacity', '面の不透明度'), `${Math.round(st.surfaceOpacity * 100)}%`, 397, (sign) => st.set({ surfaceOpacity: Number(THREE.MathUtils.clamp(st.surfaceOpacity + sign * 0.1, 0.1, 1).toFixed(2)) }), !available || st.renderMode === 'points');
-    this.text(t('Supported objects', '対応する物体'), 40, 548, 30, '#ffda9f');
-    for (const [i, id] of ['tesseract', 'klein-bottle', 'clifford-torus'].entries()) {
-      const def = findObject(id)!;
-      this.button('surface-object-' + id, def.name[st.lang], 40, 592 + i * 90, 944, () => { void loadObject(id); }, !st.customName && st.objectId === id, st.mode === 'lab');
-    }
-    this.text(t('Surface + edges shows the structure of the surface.', '「面＋辺」で面のつながりを確認できます。'), 40, 920, 27);
+    modes.forEach(([renderMode, label], i) => this.button('render-' + renderMode, label, 40 + i * 320, 260, 304, () => st.set({ renderMode }), (available ? st.renderMode : 'points') === renderMode, lab || (renderMode !== 'points' && !available)));
+    this.adjust('opacity', t('Surface opacity', '面の不透明度'), `${Math.round(st.surfaceOpacity * 100)}%`, 348, (sign) => st.set({ surfaceOpacity: Number(THREE.MathUtils.clamp(st.surfaceOpacity + sign * 0.1, 0.1, 1).toFixed(2)) }), !available || st.renderMode === 'points');
+
+    // F1 & P8: Slice controls in VR
+    const slices: [SliceMode, string][] = [['off', t('Off', 'オフ')], ['ghost', t('Ghost', 'ゴースト')], ['clip', t('Clip', '帯')], ['section', t('Section', '断面')]];
+    slices.forEach(([sm, label], i) => this.button('slice-' + sm, label, 40 + i * 240, 444, 224, () => st.set({ sliceMode: sm }), st.sliceMode === sm, lab));
+    this.adjust('slice-pos', t('Slice position', '断面位置'), scene.slicePos.toFixed(2), 530, (sign) => {
+      const next = THREE.MathUtils.clamp(scene.slicePos + sign * 0.1, -1, 1);
+      scene.setSlicePos(next);
+      st.set({ sliceAuto: false, slicePos: next });
+    }, lab || st.sliceMode === 'off');
+    this.button('slice-auto', st.sliceAuto ? t('Sweep: On', '自動スキャン: オン') : t('Sweep: Off', '自動スキャン: オフ'), 40, 616, 460, () => st.set({ sliceAuto: !st.sliceAuto, slicePos: scene.slicePos }), st.sliceAuto, lab || st.sliceMode === 'off');
+    this.button('slice-frame', st.sliceFrame === 'shared' ? t('Shared MRI', '共通MRI') : t('Per-view', '投影ごと'), 524, 616, 460, () => st.set({ sliceFrame: st.sliceFrame === 'shared' ? 'perView' : 'shared' }), st.sliceFrame === 'shared', lab || st.sliceMode === 'off');
+
+    // F10: Dynamic paginated list of ALL surface-supported objects
+    const surfObjs = CATALOG.filter((o) => o.surface);
+    const perPage = 4;
+    const pages = Math.ceil(surfObjs.length / perPage);
+    this.surfacePage = Math.min(this.surfacePage, pages - 1);
+    this.text(`${t('Surface objects', '面対応の物体')} (${surfObjs.length})`, 40, 720, 26, '#ffda9f');
+    surfObjs.slice(this.surfacePage * perPage, this.surfacePage * perPage + perPage).forEach((def, i) => {
+      this.button('surface-object-' + def.id, def.name[st.lang], 40 + (i % 2) * 480, 756 + Math.floor(i / 2) * 80, 464, () => { void loadObject(def.id); }, !st.customName && st.objectId === def.id, lab);
+    });
+    this.button('surf-prev', '←', 40, 924, 160, () => { this.surfacePage = Math.max(0, this.surfacePage - 1); }, false, this.surfacePage === 0);
+    this.text(`${this.surfacePage + 1} / ${pages}`, 440, 958);
+    this.button('surf-next', '→', 824, 924, 160, () => { this.surfacePage = Math.min(pages - 1, this.surfacePage + 1); }, false, this.surfacePage >= pages - 1);
   }
 
   private drawHelp() {

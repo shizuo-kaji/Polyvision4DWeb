@@ -4,6 +4,7 @@ import { useStore } from '../state/store';
 import { importFile, loadObject } from '../state/loader';
 import { useT, useTr } from '../i18n';
 import { Icon } from './icons';
+import { DEMO_SCENES, applyDemo } from '../demos/demos';
 
 const ORDER: Category[] = ['polytopes', 'manifolds', 'dynamics', 'data'];
 
@@ -31,6 +32,13 @@ export function Library() {
         <input type="search" placeholder={t('Search…', '検索…')} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       <div className="panel-scroll">
+        <button className="lib-demo-cta" onClick={() => applyDemo(0)}>
+          <Icon name="sparkle" size={16} />
+          <span>
+            <strong>{t('Interactive 4D Demos', '4次元インタラクティブデモ')}</strong>
+            <small>{t(`${DEMO_SCENES.length} curated visual stories →`, `${DEMO_SCENES.length}個の体験ストーリー →`)}</small>
+          </span>
+        </button>
         {groups.map(({ c, items }) => (
           <div key={c} className="lib-group">
             <h3>{tr(CATEGORY_LABELS[c])}</h3>
@@ -42,7 +50,10 @@ export function Library() {
                     <button className={`lib-item ${active ? 'active' : ''}`} onClick={() => void loadObject(o.id)} title={tr(o.description)}>
                       <span className={`glyph cat-${o.category}`}>{o.glyph}</span>
                       <span className="lib-text">
-                        <span className="lib-name">{tr(o.name)}</span>
+                        <span className="lib-name">
+                          {tr(o.name)}
+                          {o.surface && <span className="surf-dot" title={t('Supports surface rendering', '面表示に対応')} />}
+                        </span>
                         <span className="lib-desc">{tr(o.description)}</span>
                       </span>
                       {o.download && <span className="badge">{o.download}</span>}

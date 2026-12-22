@@ -9,12 +9,25 @@ export interface PointCloud4D {
   surface?: SurfaceMesh4D;
 }
 
+export interface CellMesh4D {
+  /** Vertex positions (xyzw × nVerts). */
+  positions: Float32Array;
+  /** 4 vertex indices per tetrahedron (4 × nTets). */
+  tets: Uint32Array;
+  /** RGB color (0..255) per tetrahedron (3 × nTets). */
+  cellColors: Uint8Array;
+}
+
 export interface SurfaceMesh4D {
   positions: Float32Array; // xyzw; may share the cloud's positions
   colors: Uint8Array; // RGB
   triangles: Uint32Array;
   /** Structural edges or a sparse parameter grid, without triangulation diagonals. */
   edges: Uint32Array;
+  /** Optional watertight tetrahedral decomposition of the 3-cell boundary for exact GPU cross-sections. */
+  cells?: CellMesh4D;
+  /** True when vertices lie on a sphere and edges should be subdivided along great circles in stereographic mode. */
+  sphericalEdges?: boolean;
 }
 
 export type RGB = [number, number, number];

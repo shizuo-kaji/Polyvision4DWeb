@@ -247,4 +247,28 @@ describe('VR stage interactions', () => {
     stage.render(0);
     expect(surfaces.some((s) => s.visible)).toBe(false);
   });
+
+  it('syncs slice uniforms across VR points, surfaces and sections using live scene.slicePos', () => {
+    const surfaces: SurfaceView[] = [];
+    const points: THREE.Points[] = [];
+    stage.scene.traverse((object) => {
+      if (object instanceof SurfaceView) surfaces.push(object);
+      if (object instanceof THREE.Points) points.push(object);
+    });
+    scene.setSlicePos(0.42);
+    useStore.getState().set({ renderMode: 'points', sliceMode: 'clip', slicePos: 0, sliceWidth: 0.2 });
+    stage.render(0);
+    for (const p of points) {
+      const u = (p.material as THREE.RawShaderMaterial).uniforms;
+      expect(u.uSliceMode.value).toBe(2);
+      expect(u.uSlicePos.value).toBeCloseTo(0.42);
+      expect(u.uSliceHalf.value).toBeCloseTo(0.2);
+    }
+    useStore.getState().set({ renderMode: 'surfaceEdges', sliceMode: 'section' });
+    stage.render(0);
+    for (const s of surfaces) {
+      expect(s.faceMesh.material.uniforms.uSliceMode.value).toBe(3);
+      expect(s.faceMesh.material.uniforms.uSlicePos.value).toBeCloseTo(0.42);
+    }
+  });
 });

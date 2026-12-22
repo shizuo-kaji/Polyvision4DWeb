@@ -1,4 +1,5 @@
 import { computeRadius, type PointCloud4D } from './cloud';
+import { createRng } from '../math/random';
 
 type PlyType = 'int8' | 'uint8' | 'int16' | 'uint16' | 'int32' | 'uint32' | 'float32' | 'float64';
 
@@ -171,5 +172,23 @@ export function parseP4B(buffer: ArrayBuffer): PointCloud4D {
   const k = scale / 32767;
   for (let i = 0; i < q.length; i++) positions[i] = q[i] * k;
   const colors = new Uint8Array(buffer, 12 + count * 8, count * 3).slice();
+  // Deterministic Fisher-Yates shuffle so strided progressive LOD subsamples uniformly.
+  const rng = createRng(42);
+  for (let i = count - 1; i > 0; i--) {
+    const j = Math.floor(rng.next() * (i + 1));
+    if (i === j) continue;
+    const pi = i * 4, pj = j * 4;
+    for (let k = 0; k < 4; k++) {
+      const tmp = positions[pi + k];
+      positions[pi + k] = positions[pj + k];
+      positions[pj + k] = tmp;
+    }
+    const ci = i * 3, cj = j * 3;
+    for (let k = 0; k < 3; k++) {
+      const tmp = colors[ci + k];
+      colors[ci + k] = colors[cj + k];
+      colors[cj + k] = tmp;
+    }
+  }
   return { positions, colors, count, radius: computeRadius(positions) };
 }

@@ -10,6 +10,9 @@ export type Visibility = 'all' | 'selected' | 'others';
 export type ManipMode = 'rotate3d' | 'rotate4d' | 'isoLeft' | 'isoRight' | 'pvp';
 export type ColorMode = 'original' | 'hidden';
 export type RenderMode = 'points' | 'surface' | 'surfaceEdges';
+export type SliceMode = 'off' | 'ghost' | 'clip' | 'section';
+export type SliceFrame = 'perView' | 'shared';
+export type ProjMode = 'ortho' | 'persp' | 'stereo';
 
 export interface LoadState {
   status: 'idle' | 'loading' | 'ready' | 'error';
@@ -29,6 +32,7 @@ export interface ViewSettings {
   visibility: Visibility;
   layout: Layout;
   perspective: boolean;
+  projMode: ProjMode;
   /** Distance of the 4D eye from the origin along the hidden axis (object normalized to the unit ball). */
   cameraW: number;
   manip: ManipMode;
@@ -42,6 +46,18 @@ export interface ViewSettings {
   colorMode: ColorMode;
   renderMode: RenderMode;
   surfaceOpacity: number;
+  sliceMode: SliceMode;
+  sliceFrame: SliceFrame;
+  slicePos: number;
+  sliceWidth: number;
+  sliceAuto: boolean;
+  sliceSpeed: number;
+  isoContours: boolean;
+  oit: boolean;
+  showSpinPlanes: boolean;
+  demoOpen: boolean;
+  demoCollapsed: boolean;
+  demoIndex: number;
   glow: boolean;
   fog: number;
   showGizmo: boolean;
@@ -87,6 +103,7 @@ export const DEFAULT_SETTINGS: ViewSettings = {
   visibility: 'all',
   layout: 'grid',
   perspective: false,
+  projMode: 'ortho',
   cameraW: 3,
   manip: 'rotate3d',
   spinning: true,
@@ -97,6 +114,18 @@ export const DEFAULT_SETTINGS: ViewSettings = {
   colorMode: 'original',
   renderMode: 'points',
   surfaceOpacity: 0.45,
+  sliceMode: 'off',
+  sliceFrame: 'perView',
+  slicePos: 0,
+  sliceWidth: 0.14,
+  sliceAuto: false,
+  sliceSpeed: 0.6,
+  isoContours: false,
+  oit: true,
+  showSpinPlanes: false,
+  demoOpen: false,
+  demoCollapsed: false,
+  demoIndex: 0,
   glow: false,
   fog: 0.35,
   showGizmo: true,
@@ -111,7 +140,17 @@ export const DEFAULT_SETTINGS: ViewSettings = {
 export const useStore = create<ViewSettings & Actions>((set) => ({
   ...DEFAULT_SETTINGS,
   ...loadPrefs(),
-  set: (patch) => set(patch),
+  set: (patch) =>
+    set((s) => {
+      if ('projMode' in patch && patch.projMode !== undefined && !('perspective' in patch)) {
+        return { ...patch, perspective: patch.projMode === 'persp' };
+      }
+      if ('perspective' in patch && patch.perspective !== undefined && !('projMode' in patch)) {
+        const projMode: ProjMode = patch.perspective ? 'persp' : s.projMode === 'stereo' ? 'stereo' : 'ortho';
+        return { ...patch, projMode };
+      }
+      return patch;
+    }),
   setParam: (key, value) => set((s) => ({ params: { ...s.params, [key]: value } })),
 }));
 

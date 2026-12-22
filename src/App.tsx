@@ -9,6 +9,8 @@ import { Viewport } from './ui/Viewport';
 import { Hud } from './ui/Hud';
 import { Help } from './ui/Help';
 import { LabOverlay } from './ui/LabOverlay';
+import { DemoBar } from './ui/DemoBar';
+import { applyDemo, applyDemoById } from './demos/demos';
 
 export function App() {
   const mode = useStore((s) => s.mode);
@@ -18,10 +20,15 @@ export function App() {
   useLabKeys();
 
   useEffect(() => {
-    if (!decodeShareState(location.hash)) void loadObject(useStore.getState().objectId);
-    if (!localStorage.getItem('polyvision:seen-help')) {
-      localStorage.setItem('polyvision:seen-help', '1');
-      useStore.getState().set({ helpOpen: true });
+    const demoMatch = location.hash.match(/#demo=([a-z0-9-]+)/);
+    if (demoMatch && applyDemoById(demoMatch[1])) return;
+    if (!decodeShareState(location.hash)) {
+      if (!localStorage.getItem('polyvision:seen-tour')) {
+        localStorage.setItem('polyvision:seen-tour', '1');
+        applyDemo(0);
+      } else {
+        void loadObject(useStore.getState().objectId);
+      }
     }
   }, []);
 
@@ -37,6 +44,7 @@ export function App() {
         {showLibrary && <Library />}
         <div className="stage">
           <Viewport />
+          <DemoBar />
           {mode === 'lab' && <LabOverlay />}
           <Hud />
         </div>

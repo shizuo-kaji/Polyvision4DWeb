@@ -1,7 +1,8 @@
 import type { PointCloud4D } from './cloud';
 import { createRng } from '../math/random';
-import { tesseract, fiveCell, sixteenCell, twentyFourCell, duoprism, randomDots, AXIS_COLORS, type CubeColoring } from './polytopes';
-import { kleinBottle, projectivePlane, cliffordTorus, hopfFibration, threeSphere, swissRoll4D } from './surfaces';
+import { tesseract, fiveCell, sixteenCell, twentyFourCell, sixHundredCell, oneTwentyCell, duoprism, randomDots, AXIS_COLORS, type CubeColoring } from './polytopes';
+import { kleinBottle, projectivePlane, cliffordTorus, hopfFibration, threeSphere, swissRoll4D, linkedSphereCircle, riemannSurface, fermatSurface } from './surfaces';
+import { trefoil4D, spunTrefoil } from './knots';
 import { mandelbrotSlice, tricornSlice, biquadraticSlice, imaginaryHypercube } from './fractals';
 import { standardAxes } from './axes';
 import { parsePly, parseP4B } from './ply';
@@ -25,6 +26,13 @@ export interface GenerateContext {
   seed: number;
 }
 
+export interface ObjectInvariants {
+  schlafli?: string;
+  fVector?: string;
+  euler?: string;
+  orientable?: I18n;
+}
+
 export interface ObjectDef {
   id: string;
   category: Category;
@@ -34,6 +42,8 @@ export interface ObjectDef {
   pointSize: number;
   /** Has connected surface geometry in addition to point samples. */
   surface?: boolean;
+  /** Optional topological / combinatorial invariants displayed in the Inspector. */
+  invariants?: ObjectInvariants;
   params: ParamDef[];
   /** Approximate download size for data objects. */
   download?: string;
@@ -76,6 +86,7 @@ const nums = (p: Params, k: string) => (Array.isArray(p[k]) ? (p[k] as number[])
 export const CATALOG: ObjectDef[] = [
   {
     id: 'tesseract', category: 'polytopes', glyph: '⧈', pointSize: 3, surface: true,
+    invariants: { schlafli: '{4, 3, 3}', fVector: '(16, 32, 24, 8)', euler: 'χ = 0 (S³)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
     name: { en: 'Tesseract', ja: '正八胞体（超立方体）' },
     description: {
       en: 'The 4D hypercube [−1, 1]⁴: 16 vertices, 32 edges, 24 squares and 8 cubic cells.',
@@ -93,7 +104,8 @@ export const CATALOG: ObjectDef[] = [
     generate: (p, ctx) => tesseract(nums(p, 'dims'), num(p, 'density'), p.coloring as CubeColoring, createRng(ctx.seed)),
   },
   {
-    id: 'five-cell', category: 'polytopes', glyph: '◬', pointSize: 3,
+    id: 'five-cell', category: 'polytopes', glyph: '◬', pointSize: 3, surface: true,
+    invariants: { schlafli: '{3, 3, 3}', fVector: '(5, 10, 10, 5)', euler: 'χ = 0 (S³)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
     name: { en: '5-cell', ja: '正五胞体' },
     description: {
       en: 'The 4-simplex: five mutually equidistant vertices. Every pair is joined by an edge.',
@@ -103,7 +115,8 @@ export const CATALOG: ObjectDef[] = [
     generate: (p, ctx) => fiveCell(nums(p, 'dims'), num(p, 'density'), createRng(ctx.seed)),
   },
   {
-    id: 'sixteen-cell', category: 'polytopes', glyph: '✦', pointSize: 3,
+    id: 'sixteen-cell', category: 'polytopes', glyph: '✦', pointSize: 3, surface: true,
+    invariants: { schlafli: '{3, 3, 4}', fVector: '(8, 24, 32, 16)', euler: 'χ = 0 (S³)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
     name: { en: '16-cell', ja: '正十六胞体' },
     description: {
       en: 'The 4D cross-polytope: ±eᵢ for the four unit vectors; dual of the tesseract.',
@@ -113,7 +126,8 @@ export const CATALOG: ObjectDef[] = [
     generate: (p) => sixteenCell(num(p, 'density')),
   },
   {
-    id: 'twentyfour-cell', category: 'polytopes', glyph: '❖', pointSize: 2.5,
+    id: 'twentyfour-cell', category: 'polytopes', glyph: '❖', pointSize: 2.5, surface: true,
+    invariants: { schlafli: '{3, 4, 3}', fVector: '(24, 96, 96, 24)', euler: 'χ = 0 (S³)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
     name: { en: '24-cell', ja: '正二十四胞体' },
     description: {
       en: 'A self-dual regular polytope with no 3D analogue, made of 24 octahedra.',
@@ -123,7 +137,29 @@ export const CATALOG: ObjectDef[] = [
     generate: (p) => twentyFourCell(num(p, 'density')),
   },
   {
-    id: 'duoprism', category: 'polytopes', glyph: '⊞', pointSize: 2.5,
+    id: 'six-hundred-cell', category: 'polytopes', glyph: '✶', pointSize: 2.2, surface: true,
+    invariants: { schlafli: '{3, 3, 5}', fVector: '(120, 720, 1200, 600)', euler: 'χ = 0 (S³)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
+    name: { en: '600-cell', ja: '正六百胞体' },
+    description: {
+      en: 'The 4D analogue of the icosahedron: 120 vertices, 720 edges, 1,200 triangles and 600 tetrahedra with golden-ratio symmetry.',
+      ja: '正二十面体の4次元版。120頂点・720辺・1,200面・600個の正四面体からなる黄金対称の正多胞体。',
+    },
+    params: [{ kind: 'range', key: 'density', label: { en: 'Density', ja: '密度' }, min: 6, max: 60, step: 2, default: 25 }],
+    generate: (p) => sixHundredCell(num(p, 'density')),
+  },
+  {
+    id: 'one-twenty-cell', category: 'polytopes', glyph: '❂', pointSize: 2.0, surface: true,
+    invariants: { schlafli: '{5, 3, 3}', fVector: '(600, 1200, 720, 120)', euler: 'χ = 0 (S³)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
+    name: { en: '120-cell', ja: '正百二十胞体' },
+    description: {
+      en: 'Dual of the 600-cell and 4D analogue of the dodecahedron: 600 vertices, 1,200 edges and 720 pentagonal faces.',
+      ja: '正六百胞体の双対で正十二面体の4次元版。600頂点・1,200辺・720個の正五角形面からなる。',
+    },
+    params: [{ kind: 'range', key: 'density', label: { en: 'Density', ja: '密度' }, min: 4, max: 40, step: 2, default: 16 }],
+    generate: (p) => oneTwentyCell(num(p, 'density')),
+  },
+  {
+    id: 'duoprism', category: 'polytopes', glyph: '⊞', pointSize: 2.5, surface: true,
     name: { en: 'Duoprism', ja: 'デュオプリズム' },
     description: {
       en: 'The product of a p-gon in the xy-plane and a q-gon in the zw-plane (4-4 is the tesseract).',
@@ -148,6 +184,7 @@ export const CATALOG: ObjectDef[] = [
   },
   {
     id: 'clifford-torus', category: 'manifolds', glyph: '◎', pointSize: 2.5, surface: true,
+    invariants: { euler: 'χ = 0 (T²)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
     name: { en: 'Clifford torus', ja: 'クリフォードトーラス' },
     description: {
       en: 'The flat torus S¹ × S¹ sitting inside the 3-sphere. It has no curvature at all.',
@@ -158,6 +195,7 @@ export const CATALOG: ObjectDef[] = [
   },
   {
     id: 'klein-bottle', category: 'manifolds', glyph: '∞', pointSize: 2, surface: true,
+    invariants: { euler: 'χ = 0 (K²)', orientable: { en: 'Non-orientable', ja: '向き付け不可能' } },
     name: { en: 'Klein bottle', ja: 'クラインの壺' },
     description: {
       en: 'A one-sided closed surface. In 3D it must pass through itself; in 4D it does not.',
@@ -167,7 +205,8 @@ export const CATALOG: ObjectDef[] = [
     generate: (p) => kleinBottle(num(p, 'resolution'), bool(p, 'grid') ? 8 : 0),
   },
   {
-    id: 'rp2', category: 'manifolds', glyph: '◐', pointSize: 2.5,
+    id: 'rp2', category: 'manifolds', glyph: '◐', pointSize: 2.5, surface: true,
+    invariants: { euler: 'χ = 1 (ℝP²)', orientable: { en: 'Non-orientable', ja: '向き付け不可能' } },
     name: { en: 'Projective plane', ja: '実射影平面' },
     description: {
       en: 'ℝP² embedded via (x, y, z) ↦ (xy, xz, y² − z², 2yz). Elongating the sphere breaks its symmetry.',
@@ -178,6 +217,78 @@ export const CATALOG: ObjectDef[] = [
       { kind: 'range', key: 'elongation', label: { en: 'Elongation', ja: '引き伸ばし' }, min: 1, max: 2, step: 0.05, default: 1 },
     ],
     generate: (p) => projectivePlane(num(p, 'resolution'), bool(p, 'grid') ? 8 : 0, num(p, 'elongation')),
+  },
+  {
+    id: 'linked-s2-s1', category: 'manifolds', glyph: '⛓', pointSize: 2.4, surface: true,
+    invariants: { euler: 'χ = 2 (S² ∪ S¹)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
+    name: { en: 'Linked S² ∪ S¹', ja: '球面と円環の絡み目' },
+    description: {
+      en: 'A 2-sphere and a ring linked in 4D: they never intersect in ℝ⁴, yet cannot be pulled apart. Only in 4D can a circle link a sphere!',
+      ja: '4次元で絡み合う2次元球面 S² と円環 S¹。ℝ⁴ では一度も交わらないのに、引き剥がすことができない。',
+    },
+    params: [
+      resolution(64, 32, 120),
+      { kind: 'range', key: 'ringRadius', label: { en: 'Ring radius', ja: '円環の半径' }, min: 0.3, max: 0.62, step: 0.02, default: 0.52 },
+    ],
+    generate: (p) => linkedSphereCircle(num(p, 'resolution'), num(p, 'ringRadius')),
+  },
+  {
+    id: 'riemann-surface', category: 'manifolds', glyph: '∿', pointSize: 2.2, surface: true,
+    invariants: { euler: 'χ = 1 (disk)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
+    name: { en: 'Riemann surface w = z^(1/k)', ja: 'リーマン面 w = z^(1/k)' },
+    description: {
+      en: 'The graph of the multi-valued root function in ℂ² ≅ ℝ⁴. Views keeping z and w show one smooth embedded sheet.',
+      ja: 'ℂ² ≅ ℝ⁴ の中の多価関数 w = z^(1/k) のグラフ。z と w を残す投影では自己交差のない1枚の曲面に見える。',
+    },
+    params: [
+      { kind: 'range', key: 'sheets', label: { en: 'Sheets (k)', ja: 'シート数 (k)' }, min: 2, max: 5, step: 1, default: 2 },
+      resolution(120, 48, 220),
+      gridLines,
+    ],
+    generate: (p) => riemannSurface(num(p, 'sheets'), num(p, 'resolution'), bool(p, 'grid') ? 8 : 0),
+  },
+  {
+    id: 'trefoil-4d', category: 'manifolds', glyph: '☘', pointSize: 2.5, surface: true,
+    invariants: { euler: 'χ = 0 (T² tube)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
+    name: { en: 'Trefoil knot in 4D', ja: '4次元の中の三葉結び目' },
+    description: {
+      en: 'A chiral 3D trefoil embedded in ℝ⁴. Flip it 180° in the xw-plane to mirror it, or lift one arc into w to unknot it!',
+      ja: '4次元に置かれたキラルな三葉結び目。xw 平面で180°回すと鏡像になり、w 方向に持ち上げるとほどけます。',
+    },
+    params: [
+      resolution(140, 60, 220),
+      { kind: 'range', key: 'wLift', label: { en: 'w-Lift', ja: 'w 方向リフト' }, min: 0, max: 1, step: 0.02, default: 0 },
+      { kind: 'range', key: 'unknot', label: { en: 'Crossing flip', ja: '交差の反転' }, min: 0, max: 1, step: 0.02, default: 0 },
+    ],
+    generate: (p) => trefoil4D(num(p, 'resolution'), num(p, 'wLift'), num(p, 'unknot')),
+  },
+  {
+    id: 'spun-trefoil', category: 'manifolds', glyph: '◌', pointSize: 2.4, surface: true,
+    invariants: { euler: 'χ = 2 (knotted S²)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
+    name: { en: 'Spun trefoil (knotted S²)', ja: '回転三葉結び目（結ばれた球面）' },
+    description: {
+      en: 'Artin’s spun trefoil: circles cannot knot in 4D, but 2-spheres can! Spun from a trefoil arc in half-space x₃ ≥ 0.',
+      ja: 'アルティンの回転三葉結び目。4次元では円環は結べませんが、2次元球面 S² は真に結ぶことができます。',
+    },
+    params: [
+      { kind: 'range', key: 'uRes', label: { en: 'Arc resolution', ja: '弧の解像度' }, min: 48, max: 160, step: 8, default: 96 },
+      { kind: 'range', key: 'vRes', label: { en: 'Spin resolution', ja: '回転の解像度' }, min: 20, max: 80, step: 4, default: 40 },
+    ],
+    generate: (p) => spunTrefoil(num(p, 'uRes'), num(p, 'vRes')),
+  },
+  {
+    id: 'fermat-surface', category: 'manifolds', glyph: '⬡', pointSize: 2.2, surface: true,
+    invariants: { euler: 'χ = 2−(n−1)(n−2)', orientable: { en: 'Orientable', ja: '向き付け可能' } },
+    name: { en: 'Fermat curve z₁ⁿ + z₂ⁿ = 1', ja: 'フェルマー曲線 z₁ⁿ + z₂ⁿ = 1' },
+    description: {
+      en: 'Complex curve in ℂ² ≅ ℝ⁴ (Hanson / Calabi–Yau cross-section): n² patches glued smoothly along complex phase seams.',
+      ja: 'ℂ² ≅ ℝ⁴ の中の複素代数曲線（カラビ–ヤウ多様体の断面モデル）。n² 個のパッチが滑らかに繋がります。',
+    },
+    params: [
+      { kind: 'range', key: 'degree', label: { en: 'Degree (n)', ja: '次数 (n)' }, min: 2, max: 5, step: 1, default: 3 },
+      { kind: 'range', key: 'seg', label: { en: 'Patch resolution', ja: 'パッチ解像度' }, min: 8, max: 22, step: 2, default: 14 },
+    ],
+    generate: (p) => fermatSurface(num(p, 'degree'), num(p, 'seg')),
   },
   {
     id: 'hopf', category: 'manifolds', glyph: '⌾', pointSize: 2,
